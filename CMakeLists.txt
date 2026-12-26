@@ -44,4 +44,11 @@ if(BUILD_TESTING)
   add_executable(floppy_test tests/floppy_test.cpp)
   target_link_libraries(floppy_test PRIVATE amiga)
   add_test(NAME floppy COMMAND floppy_test)
+
+  find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME did_assets COMMAND ${Python3_EXECUTABLE} -B
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/did_assets_test.py)
+    set_tests_properties(did_assets PROPERTIES ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/tools")
+  endif()
 endif()

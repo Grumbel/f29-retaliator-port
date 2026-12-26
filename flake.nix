@@ -17,6 +17,7 @@
           version = "0.1.0";
           src = self;
           nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
+          nativeCheckInputs = [ pkgs.python3 ];
           buildInputs = [ pkgs.sdl3 pkgs.zlib ];
           doCheck = true;
           meta = {
