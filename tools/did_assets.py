@@ -154,7 +154,7 @@ def catalogue(disk, game, entries, sources):
 
     candidate(b'CODE')
     if game == 'f29':
-        for n in range(1, 97):
+        for n in range(1, 100):
             candidate(f'MISS{n}.DAT'.encode())
     for path in sources:
         scan(path.read_bytes())

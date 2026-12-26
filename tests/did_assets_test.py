@@ -5,6 +5,7 @@ import struct
 import unittest
 
 from did_assets import ADF_SIZE, DIRECTORY, directory, name_key, unpack
+from did_models import f29, mesh, rc3
 
 
 def stream(size, bits):
@@ -44,6 +45,49 @@ class DiskTest(unittest.TestCase):
             unpack(stream(3, '1' '000001' '000000'))
         with self.assertRaisesRegex(ValueError, 'truncated'):
             unpack(stream(5, '0' '000101'))
+
+
+def words(*values):
+    return struct.pack('>' + 'H' * len(values), *(v & 65535 for v in values))
+
+
+class ModelTest(unittest.TestCase):
+    def test_world(self):
+        # Four distances sharing a single triangle, with a call past a return.
+        model = (words(200, 0, 100, 4, 90, 12, 80, 8, 70, 4, 10, 0)
+                 + words(3, -1, 0, 1, 1, 0, 1, 1, 1, 1)
+                 + words(8, 2, 0, 32, 12, 3, 6, 12, 18, 0))
+        data = (bytes(14) + words(len(model)) + model
+                + words(0, 0, 0, 32767, -4, 32770, -1))
+        world = f29(data)
+        self.assertEqual(world['placements'][0]['position'], (-1, -4, 2))
+        shape, = world['models']
+        mesh, = shape['meshes']
+        self.assertEqual(mesh['vertices'][0], (-1, 0, 1))
+        call, ret, face, end = mesh['commands']
+        self.assertEqual(call['target'], face['offset'])
+        self.assertEqual(face['vertices'], [0, 1, 2])
+        self.assertEqual(face['style'], 3)
+        self.assertEqual((ret['kind'], end['kind']), ('return', 'return'))
+
+    def test_robo(self):
+        # Distance pointer relative to itself. Disk indices start at zero.
+        model = (words(-10, 32767) + bytes(30) + words(14) + bytes(12)
+                 + words(2, 11, 0, 9, 12, 0, 9, 23, 1, 10, 1, 5, 0, 1, 0))
+        data = (words(50) + b'RW' + bytes(46) + words(6) + b'SH' + words(1, len(model))
+                + model + words(6) + b'OB' + words(1, 0) + struct.pack('>iii', -5, 0, 70000)
+                + b'END!')
+        world = rc3(data, 'sample')
+        self.assertEqual(world['placements'][0]['position'], (-5, 0, 70000))
+        test, line, end = world['models'][0]['meshes'][0]['commands']
+        self.assertEqual(test['target'], end['offset'])
+        self.assertEqual(line['vertices'], (0, 1))
+        self.assertEqual(line['style'], 5)
+
+    def test_bad_reference(self):
+        data = words(1, 0, 0, 0, 28, 8, 6, 12, 0)
+        with self.assertRaisesRegex(ValueError, 'invalid vertex'):
+            mesh(data, 0, len(data), False)
 
 
 if __name__ == '__main__':
