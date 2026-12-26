@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// F-29 Retaliator: command line.
+#include "frontend.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <string>
+
+namespace {
+
+void usage(FILE* out) {
+  fprintf(out,
+          "Usage: f29-retaliator [options] DISK\n"
+          "\n"
+          "DISK is the original Amiga disk: an ADF image, a ZIP file with it inside, or a\n"
+          "directory. If there are several versions, one that is known to work is used.\n"
+          "\n"
+          "  --ntsc             60 Hz NTSC Amiga (default: 50 Hz PAL)\n"
+          "  --cpu-speed N      N times the speed of the Amiga 500's CPU (1-16); also makes\n"
+          "                     the game run faster (default: 1, or as set in the menu)\n"
+          "  --disk-speed N     N times the speed of the disk drive (1-100, default 1)\n"
+          "  --scale N          window size, about N x 341x200 (default 3)\n"
+          "  --size WxH         window size in pixels\n"
+          "  --fullscreen       start in full screen (toggle: F11 or Alt+Return)\n"
+          "  --save-dir DIR     where changes to the disk and savestates are kept\n"
+          "                     (default: $XDG_DATA_HOME/f29-retaliator)\n"
+          "  --no-save          discard changes to the disk\n"
+          "\n"
+          "Testing:\n"
+          "  --headless         no window and no sound, as fast as possible\n"
+          "  --script FILE      play back scripted input (see src/script.hpp)\n"
+          "  --frames N         quit after N frames\n"
+          "  --wav FILE         record the sound\n"
+          "  --verbose          log disk accesses and display modes\n");
+}
+
+bool parse_args(int argc, char** argv, Options& opt) {
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    auto value = [&]() -> std::string {
+      if (i + 1 < argc) return argv[++i];
+      fprintf(stderr, "f29-retaliator: %s needs a value\n", a.c_str());
+      std::exit(2);
+    };
+    auto number = [&]() {
+      std::string v = value();
+      char* end = nullptr;
+      long n = std::strtol(v.c_str(), &end, 10);
+      if (v.empty() || *end || n < 1 || n > 1000000000) {
+        fprintf(stderr, "f29-retaliator: bad number for %s: %s\n", a.c_str(), v.c_str());
+        std::exit(2);
+      }
+      return int(n);
+    };
+    if (a == "-h" || a == "--help") { usage(stdout); std::exit(0); }
+    else if (a == "--ntsc") opt.machine.video = amiga::Video::NTSC;
+    else if (a == "--cpu-speed") opt.cpu_speed = std::min(number(), amiga::MAX_CPU_SPEED);
+    else if (a == "--disk-speed") opt.machine.disk_speed = number();
+    else if (a == "--scale") opt.scale = std::min(number(), 16);
+    else if (a == "--size") {
+      const std::string v = value();
+      if (std::sscanf(v.c_str(), "%dx%d", &opt.width, &opt.height) != 2 || std::min(opt.width, opt.height) < 16 ||
+          std::max(opt.width, opt.height) > 8192) { fprintf(stderr, "f29-retaliator: bad size: %s\n", v.c_str()); return false; }
+    }
+    else if (a == "--fullscreen") opt.fullscreen = true;
+    else if (a == "--save-dir") opt.save_dir = value();
+    else if (a == "--no-save") opt.save = false;
+    else if (a == "--headless") opt.headless = true;
+    else if (a == "--script") opt.script = value();
+    else if (a == "--frames") opt.frames = number();
+    else if (a == "--wav") opt.wav = value();
+    else if (a == "--verbose") opt.machine.verbose = true;
+    else if (a.size() > 1 && a[0] == '-') { fprintf(stderr, "f29-retaliator: unknown option %s\n", a.c_str()); return false; }
+    else opt.disks.push_back(a);
+  }
+  return !opt.disks.empty();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  Options opt;
+  if (!parse_args(argc, argv, opt)) {
+    usage(stderr);
+    return 2;
+  }
+  DiskStore store;
+  std::vector<std::vector<uint8_t>> disks;
+  if (!store.open(opt.disks, opt.save_dir, opt.save, disks)) return 1;
+  auto machine = std::make_unique<amiga::Machine>(opt.machine);
+  if (!machine->boot(std::move(disks))) {
+    fprintf(stderr, "f29-retaliator: this is not a bootable Amiga disk\n");
+    return 1;
+  }
+  Frontend frontend(opt, *machine, store);
+  if (!frontend.init()) return 1;
+  return frontend.run();
+}

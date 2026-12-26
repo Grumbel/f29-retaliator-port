@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Window, sound, input, the port's menu and scripted runs, with SDL3.
+#pragma once
+
+#include "amiga/machine.hpp"
+#include "disk_store.hpp"
+#include "files.hpp"
+#include "input.hpp"
+#include "menu.hpp"
+#include "script.hpp"
+#include "settings.hpp"
+#include "slots.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+struct Options {
+  int width = 0, height = 0;           // of the window, 0 = by scale
+  amiga::Machine::Config machine;
+  std::vector<std::string> disks;
+  std::string script, wav, save_dir;
+  int scale = 3, cpu_speed = 0;
+  bool fullscreen = false, headless = false, save = true;
+  long frames = -1;
+};
+
+class Frontend : public amiga::Host {
+public:
+  static constexpr int AUDIO_RATE = 48000;
+  // 320x200 of the 320x256 pixels that fill a 4:3 PAL screen.
+  static constexpr int VIEW_W = 1024, VIEW_H = 600;
+
+  Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store);
+  ~Frontend() override;
+
+  bool init();
+  int run();
+
+  int audio_rate() const override { return AUDIO_RATE; }
+  void frame(const uint32_t* pixels, const int16_t* audio, size_t n) override;
+
+private:
+  static constexpr int SLOTS = 10;
+  static constexpr int COUNTS_PER_PIXEL = 4;  // of the game's mouse pointer
+
+  int window_w() const { return opt_.width ? opt_.width : VIEW_W * opt_.scale / 3; }
+  int window_h() const { return opt_.height ? opt_.height : VIEW_H * opt_.scale / 3; }
+
+  bool open_window();
+  void present();
+  void pace(const int16_t* audio, size_t n);
+
+  void apply_settings();
+  MenuItem choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options);
+  void toggle_fullscreen();
+  void toggle_menu();
+  void open_menu();
+  void open_controls();
+  void open_slots(bool saving);
+  void save_slot(int i);
+  void load_slot(int i);
+  std::string load_state(const std::filesystem::path& path);
+
+  void set_grab(bool on);
+  void poll_events();
+  void key_event(const SDL_KeyboardEvent& e);
+  void mouse_event(const SDL_MouseButtonEvent& e);
+  void move_mouse(float dx, float dy);
+  void send_mouse();
+  void pad_event(const SDL_Event& e);
+  void pad_button(int b, bool down);
+  void poll_pad();
+  void release_all();
+
+  void run_script();
+  bool script_event(const ScriptEvent& e);
+
+  const Options& opt_;
+  amiga::Machine& m_;
+  DiskStore& store_;
+  Input input_;
+  Settings settings_;
+  std::filesystem::path settings_path_;
+  Menu menu_;
+  std::vector<StateHeader> slots_;
+  int last_slot_ = 1, overwrite_ = 0;
+
+  SDL_Window* win_ = nullptr;
+  SDL_Renderer* ren_ = nullptr;
+  SDL_Texture* tex_ = nullptr;
+  SDL_Texture* menu_tex_ = nullptr;
+  SDL_AudioStream* audio_ = nullptr;
+  SDL_Gamepad* pad_ = nullptr;
+  int pad_dir_ = 0;
+  Uint64 pad_repeat_ = 0;
+  Uint64 next_frame_ = 0;  // ns
+  bool quit_ = false, grab_ = false;
+  double mouse_[2] = {};  // counts not yet sent
+
+  WavWriter wav_;
+  std::vector<ScriptEvent> script_;
+  size_t script_pos_ = 0;
+};

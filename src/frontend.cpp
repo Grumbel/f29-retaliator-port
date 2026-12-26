@@ -1,0 +1,482 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "frontend.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char* TITLE = "F-29 Retaliator";
+
+bool sdl_error(const char* what) {
+  fprintf(stderr, "f29-retaliator: %s: %s\n", what, SDL_GetError());
+  return false;
+}
+
+bool menu_key(SDL_Scancode sc, Menu::Key& key) {
+  switch (sc) {
+    case SDL_SCANCODE_UP: case SDL_SCANCODE_KP_8: key = Menu::Key::Up; return true;
+    case SDL_SCANCODE_DOWN: case SDL_SCANCODE_KP_2: key = Menu::Key::Down; return true;
+    case SDL_SCANCODE_LEFT: case SDL_SCANCODE_KP_4: key = Menu::Key::Left; return true;
+    case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_KP_6: key = Menu::Key::Right; return true;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: key = Menu::Key::Select; return true;
+    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: key = Menu::Key::Back; return true;
+    default: return false;
+  }
+}
+
+}  // namespace
+
+Frontend::Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store)
+    : opt_(opt), m_(machine), store_(store), input_(machine) {}
+
+Frontend::~Frontend() {
+  if (audio_) SDL_DestroyAudioStream(audio_);
+  if (pad_) SDL_CloseGamepad(pad_);
+  if (menu_tex_) SDL_DestroyTexture(menu_tex_);
+  if (tex_) SDL_DestroyTexture(tex_);
+  if (ren_) SDL_DestroyRenderer(ren_);
+  if (win_) SDL_DestroyWindow(win_);
+  SDL_Quit();
+}
+
+bool Frontend::init() {
+  if (!opt_.script.empty() && !load_script(opt_.script, script_)) {
+    fprintf(stderr, "f29-retaliator: cannot read %s\n", opt_.script.c_str());
+    return false;
+  }
+  if (!opt_.wav.empty() && !wav_.open(opt_.wav, AUDIO_RATE)) {
+    fprintf(stderr, "f29-retaliator: cannot write %s\n", opt_.wav.c_str());
+    return false;
+  }
+  if (!opt_.headless) {
+    const fs::path dir = user_dir("XDG_CONFIG_HOME", ".config");
+    if (!dir.empty()) settings_.load(settings_path_ = dir / "settings.conf");
+  }
+  if (opt_.cpu_speed) settings_.cpu_speed = opt_.cpu_speed;
+  apply_settings();
+  if (opt_.headless) return true;
+
+  SDL_SetAppMetadata(TITLE, "0.1.0", "f29-retaliator");
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return sdl_error("SDL_Init");
+  if (!open_window()) return false;
+  const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, AUDIO_RATE};
+  audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+  if (audio_) SDL_ResumeAudioStreamDevice(audio_);
+  else fprintf(stderr, "f29-retaliator: no sound: %s\n", SDL_GetError());
+  next_frame_ = SDL_GetTicksNS();
+  return true;
+}
+
+bool Frontend::open_window() {
+  const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (opt_.fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+  win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags);
+  if (!win_) return sdl_error("SDL_CreateWindow");
+  ren_ = SDL_CreateRenderer(win_, nullptr);
+  if (!ren_) return sdl_error("SDL_CreateRenderer");
+  SDL_SetRenderLogicalPresentation(ren_, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+  tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, amiga::FB_W, amiga::FB_H);
+  menu_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, Menu::W, Menu::H);
+  if (!tex_ || !menu_tex_) return sdl_error("SDL_CreateTexture");
+  SDL_SetTextureBlendMode(menu_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+  return true;
+}
+
+int Frontend::run() {
+  m_.set_host(this);
+  while (!quit_ && !m_.halted()) {
+    input_.update();
+    run_script();
+    if (!opt_.headless) poll_events();
+    if (quit_) break;
+    if (menu_.open() && !opt_.headless) {  // the game waits
+      present();
+      SDL_Delay(10);
+      next_frame_ = SDL_GetTicksNS();
+      continue;
+    }
+    send_mouse();
+    m_.run_frame();
+    store_.update(m_.floppy);
+    if (opt_.frames >= 0 && m_.frame_count() >= uint64_t(opt_.frames)) break;
+  }
+  store_.update(m_.floppy, true);
+  return m_.halted() ? 1 : 0;
+}
+
+void Frontend::frame(const uint32_t*, const int16_t* audio, size_t n) {
+  wav_.add(audio, n);
+  if (opt_.headless) return;
+  present();
+  pace(audio, n);
+}
+
+void Frontend::present() {
+  SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), amiga::FB_W * 4);
+  SDL_SetTextureScaleMode(tex_, settings_.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+  SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
+  SDL_RenderClear(ren_);
+  SDL_RenderTexture(ren_, tex_, nullptr, nullptr);
+  if (menu_.open()) {
+    SDL_UpdateTexture(menu_tex_, nullptr, menu_.draw().data(), Menu::W * 4);
+    const SDL_FRect at{(VIEW_W - 800) / 2.0f, 0, 800, 600};
+    SDL_RenderTexture(ren_, menu_tex_, nullptr, &at);
+  }
+  SDL_RenderPresent(ren_);
+}
+
+// Follow the frame rate of the emulated machine by the host clock, nudged so
+// that the sound queue stays near 50 ms.
+void Frontend::pace(const int16_t* audio, size_t n) {
+  double length = 1 / m_.frames_per_second();
+  if (audio_) {
+    const double queued = SDL_GetAudioStreamQueued(audio_) / 4.0 / AUDIO_RATE;
+    if (queued < 0.2) SDL_PutAudioStreamData(audio_, audio, int(n * 4));
+    length *= 1 + std::clamp((queued - 0.05) * 0.2, -0.01, 0.01);
+  }
+  next_frame_ += Uint64(length * 1e9);
+  const Uint64 now = SDL_GetTicksNS();
+  if (now > next_frame_ + 100'000'000) next_frame_ = now;  // too slow: do not catch up
+  if (const Uint64 then = SDL_GetTicksNS(); then < next_frame_) SDL_DelayPrecise(next_frame_ - then);
+}
+
+// ---- menu ----------------------------------------------------------------
+
+void Frontend::apply_settings() {
+  m_.set_cpu_speed(settings_.cpu_speed);
+}
+
+MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options) {
+  auto index = [options, &value] {
+    int best = 0;
+    for (int i = 0; i < int(options.size()); ++i)
+      if (options[size_t(i)].first <= value) best = i;
+    return best;
+  };
+  MenuItem item;
+  item.text = text;
+  item.value = [options, index] { return std::string(options[size_t(index())].second); };
+  item.change = [this, options, index, &value](int step) {
+    const int n = int(options.size());
+    value = options[size_t((index() + step + n) % n)].first;
+    apply_settings();
+    if (!settings_path_.empty() && !settings_.save(settings_path_)) menu_.message = "Cannot write " + settings_path_.string();
+  };
+  return item;
+}
+
+void Frontend::toggle_fullscreen() {
+  SDL_SetWindowFullscreen(win_, !(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN));
+}
+
+void Frontend::toggle_menu() {
+  if (menu_.open()) menu_.close();
+  else open_menu();
+}
+
+void Frontend::open_menu() {
+  if (!opt_.headless) {
+    release_all();
+    if (audio_) SDL_ClearAudioStream(audio_);
+  }
+  MenuPage page{"F-29 RETALIATOR", {}};
+  page.items.push_back({.text = "Continue", .select = [this] { menu_.close(); }});
+  page.items.push_back({.text = "Load state", .select = [this] { open_slots(false); }});
+  page.items.push_back({.text = "Save state", .select = [this] { open_slots(true); }});
+  page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
+  page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
+  page.items.push_back(choice("Pixels", settings_.filter, {{0, "sharp"}, {1, "smoothed"}}));
+  if (win_) page.items.push_back({.text = "Full screen on / off", .select = [this] { toggle_fullscreen(); }});
+  page.items.push_back({.text = "Quit", .select = [this] { quit_ = true; }});
+  menu_.push(std::move(page));
+}
+
+void Frontend::open_controls() {
+  MenuPage page{"CONTROLS", {}};
+  auto line = [&page](const char* text, const char* value) {
+    page.items.push_back({.text = text, .value = [value] { return std::string(value); }});
+  };
+  line("Fly", "left stick, arrows");
+  line("Fire", "A, RT, Space, right Ctrl");
+  line("Throttle", "LB, RB, keys - and =");
+  line("Afterburner", "Y, 8");
+  line("Next weapon", "B, Return");
+  line("Lock target", "X, T");
+  line("Brakes, flaps, gear", "LT, L3, Back or B, F, G");
+  line("Chaff, flare", "R3 (flare), keypad 0 and .");
+  line("Views", "D-pad, F1 to F10, 4 to 7");
+  line("Joystick, mouse, keyboard", "J, M, K");
+  line("Eject, pause", "Escape twice, P");
+  line("This menu", "Start, F12");
+  page.items.push_back({.text = "Gamepad", .value = [this] {
+    const char* name = pad_ ? SDL_GetGamepadName(pad_) : nullptr;
+    return std::string(name ? name : pad_ ? "connected" : "none").substr(0, 40);
+  }});
+  menu_.push(std::move(page));
+}
+
+void Frontend::open_slots(bool saving) {
+  if (store_.state(1).empty()) { menu_.message = "No place for savestates: no home directory"; return; }
+  MenuPage page{saving ? "SAVE STATE" : "LOAD STATE", {}, last_slot_ - 1};
+  slots_.assign(SLOTS, {});
+  for (int i = 1; i <= SLOTS; ++i) {
+    StateHeader& h = slots_[size_t(i - 1)];
+    std::ifstream in(store_.state(i), std::ios::binary);
+    std::string when = "empty";
+    const bool there = in && read_state_header(in, h);
+    if (!there) h.time = 0;
+    else if (const std::time_t t = std::time_t(h.time); const std::tm* tm = std::localtime(&t)) {
+      char text[32];
+      std::strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S", tm);
+      when = text;
+    }
+    MenuItem item;
+    item.text = (i < 10 ? " " : "") + std::to_string(i) + "  " + when;
+    item.picture = [this, i]() -> const uint32_t* { const StateHeader& s = slots_[size_t(i - 1)]; return s.time ? s.picture : nullptr; };
+    item.select = [this, i, saving] { saving ? save_slot(i) : load_slot(i); };
+    page.items.push_back(std::move(item));
+  }
+  overwrite_ = 0;
+  menu_.push(std::move(page));
+}
+
+void Frontend::save_slot(int i) {
+  if (slots_[size_t(i - 1)].time && overwrite_ != i) {
+    overwrite_ = i;
+    menu_.message = "Slot " + std::to_string(i) + " is in use. Select again to replace it.";
+    return;
+  }
+  const std::string error = write_state(store_.state(i), m_, store_.checksum());
+  if (!error.empty()) { menu_.message = error; return; }
+  last_slot_ = i;
+  menu_.close();
+}
+
+void Frontend::load_slot(int i) {
+  if (!slots_[size_t(i - 1)].time) { menu_.message = "This slot is empty."; return; }
+  const std::string error = load_state(store_.state(i));
+  if (!error.empty()) { menu_.message = error; return; }
+  last_slot_ = i;
+  menu_.close();
+}
+
+std::string Frontend::load_state(const fs::path& path) {
+  const std::string error = read_state(path, m_, store_.checksum());
+  if (error.empty()) {
+    input_.forget();
+  }
+  return error;
+}
+
+// ---- input ---------------------------------------------------------------
+
+void Frontend::set_grab(bool on) {
+  if (!win_ || grab_ == on) return;
+  grab_ = on;
+  SDL_SetWindowRelativeMouseMode(win_, on);
+  SDL_SetWindowTitle(win_, on ? (std::string(TITLE) + "  [F12: menu, releases the mouse]").c_str() : TITLE);
+  mouse_[0] = mouse_[1] = 0;
+  if (!on) { m_.mouse_button(0, false); m_.mouse_button(1, false); }
+}
+
+void Frontend::release_all() {
+  input_.release_all();
+  set_grab(false);
+}
+
+void Frontend::poll_events() {
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) {
+    switch (e.type) {
+      case SDL_EVENT_QUIT: quit_ = true; break;
+      case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: key_event(e.key); break;
+      case SDL_EVENT_WINDOW_FOCUS_LOST: release_all(); break;
+      case SDL_EVENT_MOUSE_MOTION: if (grab_) move_mouse(e.motion.xrel, e.motion.yrel); break;
+      case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: mouse_event(e.button); break;
+      default: pad_event(e); break;
+    }
+  }
+  if (pad_) poll_pad();
+}
+
+void Frontend::key_event(const SDL_KeyboardEvent& e) {
+  const SDL_Scancode sc = e.scancode;
+  const bool alt = e.mod & SDL_KMOD_ALT;
+  if (Menu::Key k; menu_.open() && e.down && !alt && menu_key(sc, k)) { menu_.key(k); return; }
+  if (e.repeat) return;
+  if (e.down && (sc == SDL_SCANCODE_F11 || (sc == SDL_SCANCODE_RETURN && alt))) toggle_fullscreen();
+  else if (sc == SDL_SCANCODE_F12) { if (e.down) toggle_menu(); }
+  else if (!menu_.open()) input_.key(sc, e.down);
+}
+
+void Frontend::mouse_event(const SDL_MouseButtonEvent& e) {
+  if (menu_.open()) return;
+  if (!grab_) { if (e.down && e.button == SDL_BUTTON_LEFT) set_grab(true); return; }
+  if (e.button == SDL_BUTTON_LEFT) m_.mouse_button(0, e.down);
+  if (e.button == SDL_BUTTON_RIGHT) m_.mouse_button(1, e.down);
+}
+
+// Window coordinates to mouse counts, keeping the fraction.
+void Frontend::move_mouse(float dx, float dy) {
+  int w = 1, h = 1;
+  SDL_GetWindowSize(win_, &w, &h);
+  const double f = COUNTS_PER_PIXEL * 320.0 / std::max(1, std::min(w, h * VIEW_W / VIEW_H));
+  mouse_[0] += dx * f;
+  mouse_[1] += dy * f;
+}
+
+// Once per frame. The game takes the difference of two counters for a signed
+// byte, so that a fast movement has to be spread over several frames.
+void Frontend::send_mouse() {
+  const int x = int(std::clamp(mouse_[0], -100.0, 100.0)), y = int(std::clamp(mouse_[1], -100.0, 100.0));
+  mouse_[0] -= x;
+  mouse_[1] -= y;
+  m_.mouse_move(x, y);
+}
+
+// Gamepads come and go. The first one is used until it is unplugged.
+void Frontend::pad_event(const SDL_Event& e) {
+  switch (e.type) {
+    case SDL_EVENT_GAMEPAD_ADDED:
+      if (!pad_) pad_ = SDL_OpenGamepad(e.gdevice.which);
+      break;
+    case SDL_EVENT_GAMEPAD_REMOVED: {
+      if (!pad_ || e.gdevice.which != SDL_GetGamepadID(pad_)) break;
+      input_.release_buttons();
+      SDL_CloseGamepad(pad_);
+      pad_ = nullptr;
+      int n = 0;
+      SDL_JoystickID* ids = SDL_GetGamepads(&n);
+      for (int i = 0; ids && i < n && !pad_; ++i) pad_ = SDL_OpenGamepad(ids[i]);
+      SDL_free(ids);
+      break;
+    }
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
+      if (pad_ && e.gbutton.which == SDL_GetGamepadID(pad_)) pad_button(e.gbutton.button, e.gbutton.down);
+      break;
+  }
+}
+
+void Frontend::pad_button(int b, bool down) {
+  if (b == SDL_GAMEPAD_BUTTON_START || b == SDL_GAMEPAD_BUTTON_GUIDE) {
+    if (down) toggle_menu();
+    return;
+  }
+  if (!menu_.open()) {
+    input_.button(b, down);
+    return;
+  }
+  if (!down) return;
+  switch (b) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: menu_.key(Menu::Key::Up); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: menu_.key(Menu::Key::Down); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: menu_.key(Menu::Key::Left); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: menu_.key(Menu::Key::Right); break;
+    case SDL_GAMEPAD_BUTTON_SOUTH: menu_.key(Menu::Key::Select); break;
+    case SDL_GAMEPAD_BUTTON_EAST: menu_.key(Menu::Key::Back); break;
+  }
+}
+
+void Frontend::poll_pad() {
+  auto axis = [this](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(pad_, a)); };
+  const int x = axis(SDL_GAMEPAD_AXIS_LEFTX), y = axis(SDL_GAMEPAD_AXIS_LEFTY);
+  if (!menu_.open()) {
+    input_.axes(x, y, axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    return;
+  }
+  constexpr int DEAD = 18000;
+  const int dir = y < -DEAD ? 1 : y > DEAD ? 2 : x < -DEAD ? 3 : x > DEAD ? 4 : 0;
+  const Uint64 now = SDL_GetTicks();
+  if (dir && (dir != pad_dir_ || now >= pad_repeat_)) {
+    pad_repeat_ = now + (dir != pad_dir_ ? 400 : 120);
+    constexpr Menu::Key KEYS[] = {Menu::Key::Up, Menu::Key::Down, Menu::Key::Left, Menu::Key::Right};
+    menu_.key(KEYS[dir - 1]);
+  }
+  pad_dir_ = dir;
+}
+
+// ---- scripts -------------------------------------------------------------
+
+void Frontend::run_script() {
+  for (; script_pos_ < script_.size() && script_[script_pos_].frame <= m_.frame_count() && !quit_; ++script_pos_) {
+    const ScriptEvent& e = script_[script_pos_];
+    if (script_event(e)) continue;
+    fprintf(stderr, "f29-retaliator: bad script event: %s %s\n", e.cmd.c_str(), e.args.empty() ? "" : e.args[0].c_str());
+    quit_ = true;
+  }
+}
+
+bool Frontend::script_event(const ScriptEvent& e) {
+  auto arg = [&e](size_t i) { return i < e.args.size() ? e.args[i] : std::string(); };
+  auto num = [&arg](size_t i) { return std::atoi(arg(i).c_str()); };
+  auto written = [&arg](bool ok) {
+    if (!ok) fprintf(stderr, "f29-retaliator: cannot write %s\n", arg(0).c_str());
+    return ok;
+  };
+  if (e.cmd == "key") {
+    std::string name = arg(0);
+    std::replace(name.begin(), name.end(), '_', ' ');
+    const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
+    if (amiga_rawkey(sc) < 0) return false;
+    if (arg(1) == "down" || arg(1) == "up") input_.key(sc, arg(1) == "down");
+    else input_.tap(sc);
+  } else if (e.cmd == "joy") {
+    auto has = [s = arg(0)](char c) { return s.find(c) != std::string::npos; };
+    input_.script_joystick(has('u'), has('d'), has('l'), has('r'), has('f'), has('g'));
+  } else if (e.cmd == "button") {
+    const SDL_GamepadButton b = SDL_GetGamepadButtonFromString(arg(0).c_str());
+    if (b == SDL_GAMEPAD_BUTTON_INVALID) return false;
+    pad_button(b, arg(1) != "up");
+  } else if (e.cmd == "axes") {
+    input_.axes(num(0), num(1), num(2), num(3));
+  } else if (e.cmd == "mouse") {
+    m_.mouse_move(num(0), num(1));
+  } else if (e.cmd == "lmb" || e.cmd == "rmb") {
+    m_.mouse_button(e.cmd == "rmb", num(0) != 0);
+  } else if (e.cmd == "shot") {
+    return written(write_ppm(arg(0), m_.framebuffer(), amiga::FB_W, amiga::FB_H, 2));
+  } else if (e.cmd == "save" || e.cmd == "load") {
+    const std::string error = e.cmd == "save" ? write_state(arg(0), m_, store_.checksum()) : load_state(arg(0));
+    if (!error.empty()) fprintf(stderr, "f29-retaliator: %s\n", error.c_str());
+    return error.empty();
+  } else if (e.cmd == "menu") {
+    Menu::Key k;
+    if (arg(0) == "toggle") toggle_menu();
+    else if (menu_key(SDL_GetScancodeFromName(arg(0).c_str()), k)) menu_.key(k);
+    else return false;
+  } else if (e.cmd == "set") {
+    bool known = false;
+    settings_.each([&](const char* key, int& value, int least, int most) {
+      if (arg(0) != key) return;
+      value = std::clamp(num(1), least, most);
+      known = true;
+    });
+    apply_settings();
+    return known;
+  } else if (e.cmd == "ram") {
+    std::ofstream out(arg(0), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(m_.ram), std::streamsize(m_.ram_size));
+    return written(bool(out.flush()));
+  } else if (e.cmd == "profile") {
+    if (!m_.profile) {
+      m_.profile = std::make_unique<amiga::Machine::Profile>();
+      m_.profile->count.resize(m_.ram_size / 2);
+    } else {
+      const bool ok = m_.write_profile(arg(0));
+      m_.profile.reset();
+      return written(ok);
+    }
+  } else if (e.cmd == "quit") {
+    quit_ = true;
+  } else {
+    return false;
+  }
+  return true;
+}

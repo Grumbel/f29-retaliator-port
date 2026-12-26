@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+cmake_minimum_required(VERSION 3.16)
+project(f29-retaliator VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+include(CTest)
+include(GNUInstallDirs)
+find_package(SDL3 REQUIRED CONFIG)
+find_package(ZLIB REQUIRED)
+
+add_library(amiga STATIC
+  src/m68k/cpu.cpp
+  src/amiga/blitter.cpp
+  src/amiga/cia.cpp
+  src/amiga/disk_image.cpp
+  src/amiga/display.cpp
+  src/amiga/floppy.cpp
+  src/amiga/machine.cpp
+  src/amiga/paula.cpp
+  src/amiga/savestate.cpp)
+target_include_directories(amiga PUBLIC src)
+target_link_libraries(amiga PUBLIC ZLIB::ZLIB)
+target_compile_options(amiga PRIVATE -Wall -Wextra)
+
+add_executable(f29-retaliator src/main.cpp src/frontend.cpp)
+target_compile_options(f29-retaliator PRIVATE -Wall -Wextra)
+target_link_libraries(f29-retaliator PRIVATE amiga SDL3::SDL3)
+install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(BUILD_TESTING)
+  # 68000 conformance: build/cpu_sst <suite>/v1/*.json.bin
+  add_executable(cpu_sst tests/cpu_sst.cpp)
+  target_link_libraries(cpu_sst PRIVATE amiga)
+
+  add_executable(floppy_test tests/floppy_test.cpp)
+  target_link_libraries(floppy_test PRIVATE amiga)
+  add_test(NAME floppy COMMAND floppy_test)
+endif()

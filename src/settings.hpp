@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What the menu can change, and the file it is kept in ("key=value" lines).
+#pragma once
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+struct Settings {
+  int cpu_speed = 1;
+  int filter = 0;  // picture: 0 = sharp pixels, 1 = smoothed
+
+  // Calls f(key, value, least, most) for each.
+  template <class F> void each(F f) {
+    f("cpu_speed", cpu_speed, 1, 16);
+    f("filter", filter, 0, 1);
+  }
+
+  void load(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    for (std::string line; std::getline(in, line);) {
+      const size_t eq = line.find('=');
+      if (eq == std::string::npos) continue;
+      each([&](const char* key, int& value, int least, int most) {
+        if (line.compare(0, eq, key) == 0) value = std::clamp(std::atoi(line.c_str() + eq + 1), least, most);
+      });
+    }
+  }
+  bool save(const std::filesystem::path& path) {
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream out(path);
+    each([&](const char* key, int& value, int, int) { out << key << "=" << value << "\n"; });
+    return bool(out.flush());
+  }
+};
+
+// $XDG_<name>_HOME/f29-retaliator, or below the home directory; empty if unknown.
+inline std::filesystem::path user_dir(const char* variable, const char* fallback) {
+  const char* xdg = std::getenv(variable);
+  const char* home = std::getenv("HOME");
+  if (xdg && *xdg) return std::filesystem::path(xdg) / "f29-retaliator";
+  if (home && *home) return std::filesystem::path(home) / fallback / "f29-retaliator";
+  return {};
+}
