@@ -26,8 +26,9 @@ which unpack themselves. The pilot's log is written to tracks 158 and 159.
 
 ## Flight
 
-- $8100: main loop, one step per picture, about 12 per second on an Amiga 500;
-  nothing measures time, so a faster processor makes the game faster
+- The main loop runs from $80ce to the branch at $84a8. It takes one step per
+  picture, about 12 per second on an Amiga 500.
+  Nothing measures time, so a faster processor makes the game faster
 - $13112.w: throttle, 0 to 500; $11ae8: afterburner
 - $11abe.w: view, 0 is the cockpit
 - $11b00.w: weapon, $11b02: which there are, $11b18 chaff, $11b1a flares
@@ -35,14 +36,17 @@ which unpack themselves. The pilot's log is written to tracks 158 and 159.
 
 ## 3D engine
 
+See [the shared engine investigation](rendering.md) for the disk formats,
+model programs, draw order, projection checks and OpenGL integration points.
+
 RoboCop 3 has a later version of the same one; about 9 KB of code and tables are
 identical (also the floppy and keyboard routines). Address there in brackets:
 
-- $a764: walks the tree of objects from $a6ce: +4 next, +8 child, +$e position
-  (3 longs), +$30 routine
+- $a764 walks the depth-sorted tree at $a6ce. Nodes hold the next and child
+  links at +4 and +8, position at +$e (3 longs) and draw routine at +$30.
 - $8904: rotation matrix from three angles, 1.15 fixed point [$7a99c]
 - $ac76: fills a polygon from a table of spans with the CPU, one routine for each
-  colour [around $9fc2]
+  colour [$9f64]
 - $190f6: plots a pixel, one routine for each colour [$11f00]
 - $10ab8: line offsets, y * 40 [$ff30]
 

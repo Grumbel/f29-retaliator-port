@@ -37,6 +37,9 @@ target_link_libraries(f29-retaliator PRIVATE amiga SDL3::SDL3)
 install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
+  add_executable(did_trace tools/did_trace.cpp)
+  target_link_libraries(did_trace PRIVATE amiga)
+
   # 68000 conformance: build/cpu_sst <suite>/v1/*.json.bin
   add_executable(cpu_sst tests/cpu_sst.cpp)
   target_link_libraries(cpu_sst PRIVATE amiga)
