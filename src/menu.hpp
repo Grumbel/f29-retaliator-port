@@ -34,8 +34,8 @@ public:
   enum class Key { Up, Down, Left, Right, Select, Back, Delete };
   struct Rect { int x = 0, y = 0, w = 0, h = 0; };
 
-  // The panel drawn by the last draw(), in menu pixels. The pilot card uses
-  // the room around it. The panel stays at the top so that room is below.
+  // The panel drawn by the last draw(), in menu pixels. It stays at the top
+  // of the picture.
 
   bool open() const { return !stack_.empty(); }
   void push(MenuPage page) { stack_.push_back(std::move(page)); message.clear(); }

@@ -117,6 +117,19 @@ pilot_card::Pad prompts_for(SDL_Gamepad* pad) {
   return out;
 }
 
+// The menu texture keeps its shape and fills the height of the emulated screen.
+SDL_FRect menu_on(pilot_card::Rect game) {
+  const float s = float(game.h) / float(Menu::H);
+  const float mw = float(Menu::W) * s;
+  return {float(game.x) + (float(game.w) - mw) / 2.f, float(game.y), mw, float(game.h)};
+}
+
+// OpenGL places a quad in fractions of the viewport. These are fractions of the game.
+SDL_FRect menu_fraction(pilot_card::Rect game) {
+  const SDL_FRect at = menu_on(game);
+  return {(at.x - float(game.x)) / float(game.w), 0.f, at.w / float(game.w), 1.f};
+}
+
 }  // namespace
 
 Frontend::Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store)
@@ -177,10 +190,8 @@ bool Frontend::open_window() {
   SDL_SetRenderLogicalPresentation(ren_, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, amiga::FB_W, amiga::FB_H);
   menu_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, Menu::W, Menu::H);
-  help_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, VIEW_W, VIEW_H);
-  if (!tex_ || !menu_tex_ || !help_tex_) return sdl_error("SDL_CreateTexture");
+  if (!tex_ || !menu_tex_) return sdl_error("SDL_CreateTexture");
   SDL_SetTextureBlendMode(menu_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-  SDL_SetTextureBlendMode(help_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
   return true;
 }
 
@@ -226,7 +237,10 @@ SDL_Texture* Frontend::update_native() {
 }
 
 bool Frontend::draw_gl(double later) {
-  gl_->begin(VIEW_W, VIEW_H);
+  const bool menu = menu_.open();
+  const pilot_card::Frame frame = picture_frame();
+  const SDL_FRect game{float(frame.game.x), float(frame.game.y), float(frame.game.w), float(frame.game.h)};
+  gl_->begin(frame.w, frame.h, menu ? game : SDL_FRect{-1.f, -1.f, -1.f, -1.f});
   const bool linear = settings_.filter;
   const bool native = native_.update(later);
   if (native) {
@@ -235,31 +249,39 @@ bool Frontend::draw_gl(double later) {
   } else {
     gl_->image(m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, linear, false);
   }
-  if (menu_.open()) {
-    const auto& menu = menu_.draw();
-    draw_help();
-    gl_->image(help_px_.data(), VIEW_W, VIEW_H, false, true);
-    gl_->image(menu.data(), Menu::W, Menu::H, true, true, menu_dest());
+  if (menu) {
+    const auto& drawn = menu_.draw();
+    draw_help(frame);
+    gl_->cover(help_px_.data(), frame.w, frame.h, false, true);
+    gl_->image(drawn.data(), Menu::W, Menu::H, true, true, menu_fraction(frame.game));
   }
   return native && native_.smooth();
 }
 
-SDL_FRect Frontend::menu_dest() const {
-  const float s = float(VIEW_H) / float(Menu::H);
-  const float mw = float(Menu::W) * s;
-  return {(float(VIEW_W) - mw) / 2.f, 0.f, mw, float(VIEW_H)};
+pilot_card::Frame Frontend::picture_frame() const {
+  if (!menu_.open()) return {VIEW_W, VIEW_H, {0, 0, VIEW_W, VIEW_H}};
+  int w = VIEW_W, h = VIEW_H;
+  if (gl_) SDL_GetWindowSizeInPixels(win_, &w, &h);
+  else if (!ren_ || !SDL_GetRenderOutputSize(ren_, &w, &h)) SDL_GetWindowSizeInPixels(win_, &w, &h);
+  return pilot_card::place(w, h, VIEW_W, VIEW_H);
 }
 
-void Frontend::draw_help() {
-  help_px_.assign(size_t(VIEW_W * VIEW_H), 0);
-  const Menu::Rect m = menu_.panel();
-  const SDL_FRect at = menu_dest();
-  const float s = at.w / float(Menu::W);
-  const float x0 = at.x + float(m.x) * s, y0 = at.y + float(m.y) * s;
-  const float x1 = at.x + float(m.x + m.w) * s, y1 = at.y + float(m.y + m.h) * s;
-  const pilot_card::Rect avoid{int(std::floor(x0)), int(std::floor(y0)),
-                               int(std::ceil(x1)) - int(std::floor(x0)), int(std::ceil(y1)) - int(std::floor(y0))};
-  pilot_card::draw(help_px_.data(), VIEW_W, VIEW_H, avoid, prompts_for(pad_));
+void Frontend::draw_help(const pilot_card::Frame& frame) {
+  help_px_.assign(size_t(frame.w) * size_t(frame.h), 0);
+  pilot_card::draw(help_px_.data(), frame.w, frame.h, frame.game, prompts_for(pad_));
+}
+
+bool Frontend::upload_help(const pilot_card::Frame& frame) {
+  if (!help_tex_ || help_w_ != frame.w || help_h_ != frame.h) {
+    if (help_tex_) SDL_DestroyTexture(help_tex_);
+    help_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, frame.w, frame.h);
+    if (!help_tex_) return sdl_error("SDL_CreateTexture");
+    SDL_SetTextureBlendMode(help_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    help_w_ = frame.w;
+    help_h_ = frame.h;
+  }
+  SDL_UpdateTexture(help_tex_, nullptr, help_px_.data(), frame.w * 4);
+  return true;
 }
 
 bool Frontend::present(double later) {
@@ -268,19 +290,22 @@ bool Frontend::present(double later) {
     gl_->end();
     return moving;
   }
+  const bool menu = menu_.open();
+  const pilot_card::Frame frame = picture_frame();
+  SDL_SetRenderLogicalPresentation(ren_, frame.w, frame.h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), amiga::FB_W * 4);
   SDL_SetTextureScaleMode(tex_, settings_.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
   SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
   SDL_RenderClear(ren_);
   SDL_Texture* native = update_native();
-  SDL_RenderTexture(ren_, native ? native : tex_, nullptr, nullptr);
-  if (menu_.open()) {
-    const auto& menu = menu_.draw();
-    draw_help();
-    SDL_UpdateTexture(help_tex_, nullptr, help_px_.data(), VIEW_W * 4);
-    SDL_RenderTexture(ren_, help_tex_, nullptr, nullptr);
-    SDL_UpdateTexture(menu_tex_, nullptr, menu.data(), Menu::W * 4);
-    const SDL_FRect at = menu_dest();
+  const SDL_FRect game{float(frame.game.x), float(frame.game.y), float(frame.game.w), float(frame.game.h)};
+  SDL_RenderTexture(ren_, native ? native : tex_, nullptr, menu ? &game : nullptr);
+  if (menu) {
+    const auto& drawn = menu_.draw();
+    draw_help(frame);
+    if (upload_help(frame)) SDL_RenderTexture(ren_, help_tex_, nullptr, nullptr);
+    SDL_UpdateTexture(menu_tex_, nullptr, drawn.data(), Menu::W * 4);
+    const SDL_FRect at = menu_on(frame.game);
     SDL_RenderTexture(ren_, menu_tex_, nullptr, &at);
   }
   SDL_RenderPresent(ren_);

@@ -30,7 +30,7 @@ For a quick start: type a name, Return, 1 (theatre), 6 (Zulu alert).
 
 The names A, B, X and Y below are the Xbox arrangement. A PlayStation pad
 shows Cross, Circle, Square and Triangle, and a Nintendo pad swaps the
-letters. The card drawn around the menu uses whichever the pad reports.
+letters. The card drawn around the screen uses whichever the pad reports.
 
 | | Keyboard | Gamepad |
 |---|---|---|

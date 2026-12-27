@@ -208,8 +208,9 @@ opens the port's menu and releases the mouse; click the window to give the
 mouse back. F11, or Alt+Return, toggles full screen. Neither of those reaches
 the game.
 
-While the menu is open the game waits, and a card is drawn in the space to the
-left of the menu, to the right of it, and below it. The card is the control
+While the menu is open the game waits. The emulated screen stays at the top of
+the window, and a card fills the left of the window, the right of it, and the
+bottom. The card is the control
 list and a short version of takeoff, landing and fighting, from the manual
 (thrust, the speeds that damage the gear and the flaps, chaff, flares, stealth,
 Zulu alert). Face buttons are drawn from `SDL_GetGamepadButtonLabel` and the

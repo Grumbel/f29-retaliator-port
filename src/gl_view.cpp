@@ -176,25 +176,37 @@ bool GlView::init() {
   return gl.GetError() == GL_NO_ERROR;
 }
 
-void GlView::begin(int shape_w, int shape_h) {
+void GlView::begin(int shape_w, int shape_h, SDL_FRect content) {
   auto& gl = *gl_;
   int w = 0, h = 0;
   SDL_GetWindowSizeInPixels(window_, &w, &h);
   const double scale = std::min(double(w) / shape_w, double(h) / shape_h);
-  area_.w = std::max(1, int(std::lround(shape_w * scale)));
-  area_.h = std::max(1, int(std::lround(shape_h * scale)));
-  area_.x = (w - area_.w) / 2;
-  area_.y = (h - area_.h) / 2;
+  canvas_.w = std::max(1, int(std::lround(shape_w * scale)));
+  canvas_.h = std::max(1, int(std::lround(shape_h * scale)));
+  canvas_.x = (w - canvas_.w) / 2;
+  canvas_.y = (h - canvas_.h) / 2;
+  if (content.w < 0) content = {0, 0, float(shape_w), float(shape_h)};
+  area_.w = std::max(1, int(std::lround(content.w * scale)));
+  area_.h = std::max(1, int(std::lround(content.h * scale)));
+  area_.x = canvas_.x + int(std::lround(content.x * scale));
+  // Window pixels, origin at the bottom. `content.y` is from the top.
+  area_.y = canvas_.y + canvas_.h - int(std::lround((content.y + content.h) * scale));
+  if (area_.x < canvas_.x) area_.x = canvas_.x;
+  if (area_.y < canvas_.y) area_.y = canvas_.y;
+  if (area_.x + area_.w > canvas_.x + canvas_.w) area_.w = canvas_.x + canvas_.w - area_.x;
+  if (area_.y + area_.h > canvas_.y + canvas_.h) area_.h = canvas_.y + canvas_.h - area_.y;
+  area_.w = std::max(1, area_.w);
+  area_.h = std::max(1, area_.h);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   gl.Viewport(0, 0, w, h);
   gl.ClearColor(0, 0, 0, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
 }
 
-void GlView::quad(unsigned texture, bool blend, SDL_FRect at) {
+void GlView::quad(unsigned texture, bool blend, SDL_FRect at, Rect view) {
   auto& gl = *gl_;
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-  gl.Viewport(area_.x, area_.y, area_.w, area_.h);
+  gl.Viewport(view.x, view.y, view.w, view.h);
   if (blend) gl.Enable(GL_BLEND); else gl.Disable(GL_BLEND);
   gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   gl.UseProgram(image_program_);
@@ -205,7 +217,7 @@ void GlView::quad(unsigned texture, bool blend, SDL_FRect at) {
   gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void GlView::image(const uint32_t* pixels, int w, int h, bool linear, bool blend, SDL_FRect at) {
+void GlView::upload(const uint32_t* pixels, int w, int h, bool linear) {
   auto& gl = *gl_;
   gl.BindTexture(GL_TEXTURE_2D, texture_);
   if (w != texture_w_ || h != texture_h_) {
@@ -219,7 +231,16 @@ void GlView::image(const uint32_t* pixels, int w, int h, bool linear, bool blend
   }
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
-  quad(texture_, blend, at);
+}
+
+void GlView::image(const uint32_t* pixels, int w, int h, bool linear, bool blend, SDL_FRect at) {
+  upload(pixels, w, h, linear);
+  quad(texture_, blend, at, area_);
+}
+
+void GlView::cover(const uint32_t* pixels, int w, int h, bool linear, bool blend) {
+  upload(pixels, w, h, linear);
+  quad(texture_, blend, {0, 0, 1, 1}, canvas_);
 }
 
 void GlView::resize_scene(int w, int h) {
@@ -267,16 +288,16 @@ void GlView::scene(const NativeView& view) {
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, samples_fbo_);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_fbo_);
   gl.BlitFramebuffer(0, 0, scene_w_, scene_h_, 0, 0, scene_w_, scene_h_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-  quad(scene_texture_, false, {0, 0, 1, float(scene_h_) / float(area_.h)});
+  quad(scene_texture_, false, {0, 0, 1, float(scene_h_) / float(area_.h)}, area_);
 }
 
 std::vector<uint32_t> GlView::read(int& w, int& h) const {
   auto& gl = *gl_;
-  w = area_.w;
-  h = area_.h;
+  w = canvas_.w;
+  h = canvas_.h;
   std::vector<uint32_t> pixels(size_t(w) * size_t(h));
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-  gl.ReadPixels(area_.x, area_.y, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels.data());
+  gl.ReadPixels(canvas_.x, canvas_.y, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels.data());
   for (int y = 0; y < h / 2; ++y)
     std::swap_ranges(pixels.begin() + std::ptrdiff_t(y) * w, pixels.begin() + std::ptrdiff_t(y + 1) * w,
                      pixels.begin() + std::ptrdiff_t(h - 1 - y) * w);

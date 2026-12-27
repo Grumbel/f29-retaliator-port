@@ -154,6 +154,25 @@ int main(int argc, char** argv) {
   pilot_card::draw(sw.data(), W, H, avoid, ns);
   if (sw == xbox) return fail("a Nintendo pad keeps the Xbox letters");
 
+  // The card sits in the window, around the emulated picture.
+  const auto frame = pilot_card::place(1024, 600, 1024, 600);
+  if (frame.w < 1000 || frame.h < 580) return fail("the frame is not the window");
+  if (frame.game.y != 0) return fail("the picture does not stay at the top");
+  if (frame.game.x < 80 || frame.game.x + frame.game.w > frame.w - 80) return fail("no room beside the picture");
+  if (frame.game.y + frame.game.h > frame.h - 80) return fail("no room under the picture");
+  if (std::abs(double(frame.game.w) / frame.game.h - 1024.0 / 600.0) > 0.02) return fail("the picture is stretched");
+  std::vector<uint32_t> window(size_t(frame.w * frame.h));
+  pilot_card::draw(window.data(), frame.w, frame.h, frame.game, {});
+  if (!clear(window, frame.game, frame.w)) return fail("the card draws on the picture");
+  if (!painted(window, 4, 4, frame.game.x - 8, 40, frame.w)) return fail("nothing is left of the window");
+  if (!painted(window, frame.game.x + frame.game.w + 4, 4, frame.w - (frame.game.x + frame.game.w) - 8, 40, frame.w))
+    return fail("nothing is right of the window");
+  if (!painted(window, frame.game.x, frame.game.y + frame.game.h + 4, frame.game.w, frame.h - (frame.game.y + frame.game.h) - 8, frame.w))
+    return fail("nothing is below the picture");
+  const auto wide = pilot_card::place(1920, 1080, 1024, 600);
+  if (std::abs(double(wide.w) / wide.h - 1920.0 / 1080.0) > 0.02) return fail("the frame does not follow the window");
+  if (wide.game.x < 80 || wide.h - (wide.game.y + wide.game.h) < 80) return fail("a wide window has no margin");
+
   if (argc > 1 && !write_ppm(argv[1], xbox, W, H, 1)) return fail("cannot write the picture");
   if (argc > 2 && !write_ppm(argv[2], play, W, H, 1)) return fail("cannot write the PlayStation picture");
   return 0;

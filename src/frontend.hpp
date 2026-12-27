@@ -11,6 +11,7 @@
 #include "input.hpp"
 #include "menu.hpp"
 #include "native_view.hpp"
+#include "pilot_card.hpp"
 #include "script.hpp"
 #include "settings.hpp"
 #include "slots.hpp"
@@ -58,8 +59,11 @@ private:
   // between two frames would be different.
   bool present(double later = 0);
   bool draw_gl(double later);
-  SDL_FRect menu_dest() const;
-  void draw_help();
+  // The logical picture. With the menu closed it is the emulated screen.
+  // With the menu open the screen sits at the top and the card uses the rest.
+  pilot_card::Frame picture_frame() const;
+  void draw_help(const pilot_card::Frame& frame);
+  bool upload_help(const pilot_card::Frame& frame);
   SDL_Texture* update_native();
   double play(const int16_t* audio, size_t n);
   void show_until_next(double length);
@@ -120,6 +124,7 @@ private:
   SDL_Texture* native_tex_ = nullptr;
   SDL_Texture* menu_tex_ = nullptr;
   SDL_Texture* help_tex_ = nullptr;
+  int help_w_ = 0, help_h_ = 0;
   std::vector<uint32_t> help_px_;
   SDL_AudioStream* audio_ = nullptr;
   SDL_Gamepad* pad_ = nullptr;

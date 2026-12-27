@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// How to fly, drawn in the room around the menu. Face symbols follow the
-// connected pad: SDL's button label (A/B/X/Y or Cross/Circle/Square/Triangle)
-// and the pad family for the shoulders.
+// How to fly, drawn in the room around a rectangle. The window leaves that
+// room on the left, the right and the bottom of the emulated picture. Face
+// symbols follow the connected pad: SDL's button label (A/B/X/Y or
+// Cross/Circle/Square/Triangle) and the pad family for the shoulders.
 #pragma once
 
 #include "font6x12.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string_view>
 
@@ -372,7 +374,33 @@ void howto(Canvas& d, Rect panel, const Pad& pad) {
 
 }  // namespace
 
-// `avoid` is the menu panel, in the same pixels, and is left clear.
+// The logical picture while the menu is open. `game` is the emulated screen,
+// in the same pixels, kept at the top. One logical pixel matches one pixel of
+// the picture when that picture fills the window, so the card scales with it.
+// A column is wide enough for "Drop lock" beside its icon. The strip under
+// the picture holds the button row, the six lines of the brief and the keys.
+struct Frame { int w = 0, h = 0; Rect game; };
+
+inline Frame place(int window_w, int window_h, int view_w, int view_h) {
+  window_w = std::max(window_w, 1);
+  window_h = std::max(window_h, 1);
+  view_w = std::max(view_w, 1);
+  view_h = std::max(view_h, 1);
+  const double fit = std::min(double(window_w) / view_w, double(window_h) / view_h);
+  const int lw = std::max(1, int(std::lround(window_w / fit)));
+  const int lh = std::max(1, int(std::lround(window_h / fit)));
+  int side = 176, bottom = 208;
+  if (lw < side * 2 + view_w / 2) side = std::max(0, (lw - view_w / 2) / 2);
+  if (lh < bottom + view_h / 2) bottom = std::max(0, lh - view_h / 2);
+  const int box_w = std::max(1, lw - 2 * side);
+  const int box_h = std::max(1, lh - bottom);
+  const double scale = std::min(double(box_w) / view_w, double(box_h) / view_h);
+  const int gw = std::max(1, int(std::lround(view_w * scale)));
+  const int gh = std::max(1, int(std::lround(view_h * scale)));
+  return {lw, lh, {side + (box_w - gw) / 2, 0, gw, gh}};
+}
+
+// `avoid` is left clear. The card fills the left, the right and the space below.
 inline void draw(uint32_t* pixels, int w, int h, Rect avoid, const Pad& pad = {}) {
   if (!pixels || w <= 0 || h <= 0 || avoid.w <= 0 || avoid.h <= 0) return;
   Canvas d{pixels, w, h, 0, 0, w, h};
