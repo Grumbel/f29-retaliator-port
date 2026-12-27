@@ -55,10 +55,13 @@ private:
   int window_h() const { return opt_.height ? opt_.height : VIEW_H * opt_.scale / 3; }
 
   bool open_window();
-  void present();
-  void draw_gl();
+  // Shown `later` frames after the last one of the machine. True if a picture
+  // between two frames would be different.
+  bool present(double later = 0);
+  bool draw_gl(double later);
   SDL_Texture* update_native();
-  void pace(const int16_t* audio, size_t n);
+  double play(const int16_t* audio, size_t n);
+  void show_until_next(double length);
 
   void apply_settings();
   MenuItem choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options);
@@ -107,6 +110,7 @@ private:
   int pad_dir_ = 0;
   Uint64 pad_repeat_ = 0;
   Uint64 next_frame_ = 0;  // ns
+  int skipped_ = 0;        // frames without a picture
   bool quit_ = false, grab_ = false;
   double mouse_[2] = {};  // counts not yet sent
 

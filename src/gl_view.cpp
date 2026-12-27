@@ -153,7 +153,7 @@ GlView::~GlView() {
 bool GlView::init() {
   context_ = SDL_GL_CreateContext(window_);
   if (!context_ || !gl_->load()) return false;
-  SDL_GL_SetSwapInterval(0);  // the sound sets the pace
+  SDL_GL_SetSwapInterval(1);
   auto& gl = *gl_;
   image_program_ = gl.program(IMAGE_VERTEX, IMAGE_FRAGMENT);
   scene_program_ = gl.program(SCENE_VERTEX, SCENE_FRAGMENT);

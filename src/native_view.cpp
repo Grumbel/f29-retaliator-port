@@ -75,9 +75,9 @@ void NativeView::record(uint32_t screen) {
     return;  // Not a scene as expected; the original picture is shown.
   }
   // Goes on from where the picture is now.
-  const uint64_t frame = m_.frame_count();
+  const uint64_t frame = m_.frame_count() + 1;
   if (moving_ && frame - step_at_ < 25) {
-    from_ = current();
+    from_ = at(double(frame));
     step_length_ += (double(std::max<uint64_t>(1, frame - step_at_)) - step_length_) / 4;
   } else {
     from_ = s.frame;
@@ -87,12 +87,11 @@ void NativeView::record(uint32_t screen) {
   moving_ = true;
 }
 
-did::Frame NativeView::current() const {
-  // frame_count() has already been increased after the frame of the step.
-  return did::interpolate(from_, to_, std::clamp(double(m_.frame_count() - step_at_) / step_length_, 0.0, 1.0));
+did::Frame NativeView::at(double time) const {
+  return did::interpolate(from_, to_, std::clamp((time - double(step_at_)) / step_length_, 0.0, 1.0));
 }
 
-bool NativeView::update() {
+bool NativeView::update(double later) {
   if (!config_.on) return false;
   const auto& lines = m_.lines();
   const auto it = std::find_if(screens_.begin(), screens_.end(),
@@ -117,7 +116,7 @@ bool NativeView::update() {
   // Mostly something else: the game shows another picture.
   if (same * 2 < it->exact.size()) return false;
 
-  now_ = config_.smooth && moving_ ? current() : it->frame;
+  now_ = config_.smooth && moving_ ? at(double(m_.frame_count()) + later) : it->frame;
   // The view changes together with what is around it.
   if (now_.view != it->frame.view || now_.viewport.max_y != it->frame.viewport.max_y) now_ = it->frame;
   return true;

@@ -121,8 +121,7 @@ int Frontend::run() {
 void Frontend::frame(const uint32_t*, const int16_t* audio, size_t n) {
   wav_.add(audio, n);
   if (opt_.headless) return;
-  present();
-  pace(audio, n);
+  show_until_next(play(audio, n));
 }
 
 // The picture with native 3D scenes, or null if there is none.
@@ -138,23 +137,25 @@ SDL_Texture* Frontend::update_native() {
   return native_tex_;
 }
 
-void Frontend::draw_gl() {
+bool Frontend::draw_gl(double later) {
   gl_->begin(VIEW_W, VIEW_H);
   const bool linear = settings_.filter;
-  if (native_.update()) {
+  const bool native = native_.update(later);
+  if (native) {
     gl_->scene(native_);
     gl_->image(native_.overlay().data(), 320, amiga::FB_H, linear, true);
   } else {
     gl_->image(m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, linear, false);
   }
   if (menu_.open()) gl_->image(menu_.draw().data(), Menu::W, Menu::H, true, true, {112.0f / VIEW_W, 0, 800.0f / VIEW_W, 1});
+  return native && native_.smooth();
 }
 
-void Frontend::present() {
+bool Frontend::present(double later) {
   if (gl_) {
-    draw_gl();
+    const bool moving = draw_gl(later);
     gl_->end();
-    return;
+    return moving;
   }
   SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), amiga::FB_W * 4);
   SDL_SetTextureScaleMode(tex_, settings_.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
@@ -168,21 +169,42 @@ void Frontend::present() {
     SDL_RenderTexture(ren_, menu_tex_, nullptr, &at);
   }
   SDL_RenderPresent(ren_);
+  return false;
 }
 
-// Follow the frame rate of the emulated machine by the host clock, nudged so
-// that the sound queue stays near 50 ms.
-void Frontend::pace(const int16_t* audio, size_t n) {
-  double length = 1 / m_.frames_per_second();
-  if (audio_) {
-    const double queued = SDL_GetAudioStreamQueued(audio_) / 4.0 / AUDIO_RATE;
-    if (queued < 0.2) SDL_PutAudioStreamData(audio_, audio, int(n * 4));
-    length *= 1 + std::clamp((queued - 0.05) * 0.2, -0.01, 0.01);
-  }
+// Returns how long the frame lasts, in seconds: as in the emulated machine, but
+// nudged so that the sound queue stays near 50 ms.
+double Frontend::play(const int16_t* audio, size_t n) {
+  const double length = 1 / m_.frames_per_second();
+  if (!audio_) return length;
+  const double queued = SDL_GetAudioStreamQueued(audio_) / 4.0 / AUDIO_RATE;
+  if (queued < 0.2) SDL_PutAudioStreamData(audio_, audio, int(n * 4));
+  return length * (1 + std::clamp((queued - 0.05) * 0.2, -0.01, 0.01));
+}
+
+// Shows the last frame until the next is due by the host clock, and pictures in
+// between as fast as the display takes them.
+void Frontend::show_until_next(double length) {
+  const Uint64 start = next_frame_;
   next_frame_ += Uint64(length * 1e9);
-  const Uint64 now = SDL_GetTicksNS();
+  Uint64 now = SDL_GetTicksNS();
   if (now > next_frame_ + 100'000'000) next_frame_ = now;  // too slow: do not catch up
-  if (const Uint64 then = SDL_GetTicksNS(); then < next_frame_) SDL_DelayPrecise(next_frame_ - then);
+  // A display slower than the machine must not hold it up.
+  if (now >= next_frame_ && ++skipped_ < 5) return;
+  skipped_ = 0;
+
+  // Usually presenting waits for the display. If not, this is fast enough.
+  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win_));
+  const Uint64 shortest = Uint64(0.5e9 / (mode && mode->refresh_rate > 0 ? mode->refresh_rate : 60));
+  for (bool more = true; more;) {
+    const Uint64 begin = now;
+    more = present(now > start ? std::min(1.0, double(now - start) / (length * 1e9)) : 0);
+    now = SDL_GetTicksNS();
+    const Uint64 until = more ? std::min(next_frame_, begin + shortest) : next_frame_;
+    if (now < until) SDL_DelayPrecise(until - now);
+    now = SDL_GetTicksNS();
+    more = more && now < next_frame_;
+  }
 }
 
 // ---- menu ----------------------------------------------------------------
@@ -489,7 +511,7 @@ bool Frontend::script_event(const ScriptEvent& e) {
     return written(write_ppm(arg(0), m_.framebuffer(), amiga::FB_W, amiga::FB_H, 2));
   } else if (e.cmd == "view") {
     if (gl_) {  // what the window shows, with the menu
-      draw_gl();
+      draw_gl(0);
       int w = 0, h = 0;
       const std::vector<uint32_t> pixels = gl_->read(w, h);
       return written(write_ppm(arg(0), pixels, w, h, 1));

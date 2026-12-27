@@ -27,8 +27,10 @@ public:
   // After loading a savestate.
   void forget();
 
-  // Call once after each frame of the machine. False if it has no scene.
-  bool update();
+  // Prepares a picture that is shown `later`, 0 to 1 frames after the last one of
+  // the machine. False if there is no scene.
+  bool update(double later = 0);
+  bool smooth() const { return config_.smooth; }
 
   // After update() returned true:
   void draw(did::Painter& out) const;
@@ -55,14 +57,16 @@ private:
   };
 
   void record(uint32_t screen);
-  did::Frame current() const;
+  did::Frame at(double time) const;
 
   amiga::Machine& m_;
   Config config_;
   std::array<Screen, 2> screens_;
   did::Frame now_, from_, to_;  // to_ is the last step of the game
   bool moving_ = false;         // from_ and to_ are valid
-  uint64_t step_at_ = 0;        // frame of the machine
+  // Times are in frames of the machine. What happens while frame_count() is n is
+  // shown from n + 1 on.
+  uint64_t step_at_ = 0;
   double step_length_ = 4;      // in frames, averaged
   std::vector<uint32_t> overlay_, picture_;
 };

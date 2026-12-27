@@ -444,6 +444,9 @@ Done:
   between two and draws them. A node is the same object in both if its address,
   routine and model are the same and it has not moved more than 1000 units.
   Changing the view or a camera jump is not interpolated.
+- `Frontend::show_until_next()` shows further pictures between two frames of the
+  machine, as many as the display takes; `NativeView::update(later)` is the place
+  in between. A display slower than the machine gets fewer pictures.
 - `src/did/painter.*` projects in floating point to convex polygons; `Smooth`
   fills them with the CPU, `src/gl_view.*` with OpenGL, in painter's order without
   a depth buffer, which would change overlapping and coplanar details.

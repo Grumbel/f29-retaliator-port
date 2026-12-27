@@ -56,7 +56,8 @@ original resolution). Cockpit, HUD and menus stay as they are. Then there are tw
 more choices:
 
 - "Motion": smooth moves everything between the game's steps, of which there are
-  only about 7 to 17 per second. The view is up to one step behind.
+  only about 7 to 17 per second. The view is up to one step
+  behind. With OpenGL there are as many pictures as the monitor shows.
 - "View distance": how far away objects on the ground appear and get their details,
   up to 8 times as far as in the original. This changes only the picture.
 
