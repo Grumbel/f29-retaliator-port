@@ -47,7 +47,6 @@ public:
   void frame(const uint32_t* pixels, const int16_t* audio, size_t n) override;
 
 private:
-  static constexpr int SLOTS = 10;
   static constexpr int CPU_SCALE = 4;  // of native 3D scenes without OpenGL
   static constexpr int COUNTS_PER_PIXEL = 4;  // of the game's mouse pointer
 
@@ -69,9 +68,13 @@ private:
   void toggle_menu();
   void open_menu();
   void open_controls();
+  void menu_command(Menu::Key key);
   void open_slots(bool saving);
-  void save_slot(int i);
-  void load_slot(int i);
+  MenuPage make_slots(bool saving);
+  void save_new();
+  void save_existing(const std::filesystem::path& path);
+  void load_saved(const std::filesystem::path& path);
+  void delete_saved(const std::filesystem::path& path, bool saving, int index);
   std::string load_state(const std::filesystem::path& path);
 
   void set_grab(bool on);
@@ -95,9 +98,18 @@ private:
   NativeView native_;
   Settings settings_;
   std::filesystem::path settings_path_;
+  struct SavedState {
+    std::filesystem::path path;
+    std::string label;
+    bool picture = false;
+    StateHeader header;
+  };
+  enum class Pending { None, Replace, Delete };
+
   Menu menu_;
-  std::vector<StateHeader> slots_;
-  int last_slot_ = 1, overwrite_ = 0;
+  std::vector<SavedState> slots_;
+  Pending pending_ = Pending::None;
+  std::filesystem::path pending_path_;
 
   SDL_Window* win_ = nullptr;
   std::unique_ptr<GlView> gl_;

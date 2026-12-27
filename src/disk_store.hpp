@@ -12,13 +12,76 @@
 
 #include <zlib.h>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
+
+// Number in "prefix<digits>extension", or 0 when the name is something else.
+inline int numbered_name(const std::string& name, std::string_view prefix, std::string_view extension) {
+  if (name.size() <= prefix.size() + extension.size() || !name.starts_with(prefix) || !name.ends_with(extension)) return 0;
+  const char* const begin = name.data() + prefix.size();
+  const char* const end = name.data() + name.size() - extension.size();
+  int number = 0;
+  const auto parsed = std::from_chars(begin, end, number);
+  return parsed.ec == std::errc{} && parsed.ptr == end && number > 0 ? number : 0;
+}
+
+inline int state_file_number(const std::filesystem::path& path) {
+  const std::string name = path.filename().string();
+  if (const int n = numbered_name(name, "state-", ".sav")) return n;
+  return numbered_name(name, "slot-", ".state");
+}
+
+// Savestates are <root>/savestates/state-NNN.sav, numbered upward from 001.
+// The earlier menu wrote <root>/states/<disk>/slot-N.state; those stay listed.
+struct StateFiles {
+  std::filesystem::path directory;
+  std::vector<std::filesystem::path> existing;
+  std::filesystem::path next;
+};
+
+inline StateFiles find_state_files(const std::filesystem::path& root) {
+  StateFiles out;
+  if (root.empty()) return out;
+  out.directory = root / "savestates";
+  int highest = 0;
+  auto collect = [&](const std::filesystem::path& dir, std::string_view prefix, std::string_view extension, bool counts) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+      std::error_code file_ec;
+      if (!it->is_regular_file(file_ec)) continue;
+      const int n = numbered_name(it->path().filename().string(), prefix, extension);
+      if (!n) continue;
+      out.existing.push_back(it->path());
+      if (counts) highest = std::max(highest, n);
+    }
+  };
+  collect(out.directory, "state-", ".sav", true);
+  const std::filesystem::path legacy = root / "states";
+  std::error_code ec;
+  if (std::filesystem::is_directory(legacy, ec)) {
+    for (std::filesystem::recursive_directory_iterator it(legacy, std::filesystem::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+      std::error_code file_ec;
+      if (!it->is_regular_file(file_ec)) continue;
+      if (!numbered_name(it->path().filename().string(), "slot-", ".state")) continue;
+      out.existing.push_back(it->path());
+    }
+  }
+  std::string number = std::to_string(highest + 1);
+  if (number.size() < 3) number.insert(0, 3 - number.size(), '0');
+  out.next = out.directory / ("state-" + number + ".sav");
+  return out;
+}
 
 class DiskStore {
 public:
@@ -37,7 +100,7 @@ public:
     if (!choose(found, disks)) return false;
     const std::filesystem::path dir = save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
     if (dir.empty()) return true;
-    states_ = dir / "states" / name(0);
+    root_ = dir;
     if (!save) return true;
     for (size_t i = 0; i < DISKS; ++i) {
       paths_[i] = dir / (name(i) + ".adf");
@@ -63,9 +126,10 @@ public:
   }
 
   uint32_t checksum() const { return checksum_[0]; }
-  std::filesystem::path state(int slot) const {
-    return states_.empty() ? states_ : states_ / ("slot-" + std::to_string(slot) + ".state");
-  }
+  // Empty when there is nowhere to put them.
+  std::filesystem::path states_dir() const { return root_.empty() ? root_ : root_ / "savestates"; }
+  std::vector<std::filesystem::path> state_files() const { return find_state_files(root_).existing; }
+  std::filesystem::path new_state_path() const { return find_state_files(root_).next; }
 
 private:
   // Dumps that are known to work together, the preferred ones first.
@@ -113,7 +177,7 @@ private:
   }
 
   std::array<std::filesystem::path, DISKS> paths_;
-  std::filesystem::path states_;
+  std::filesystem::path root_;
   std::array<uint32_t, DISKS> checksum_{};  // of the original disks
   std::array<uint64_t, DISKS> seen_{}, saved_{};
   std::array<int, DISKS> idle_{};

@@ -4,6 +4,7 @@
 #include "frontend.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +21,21 @@ bool sdl_error(const char* what) {
   return false;
 }
 
+std::string time_label(std::time_t t) {
+  if (t <= 0) return {};
+  std::tm tm{};
+  if (!localtime_r(&t, &tm)) return {};
+  char text[32];
+  return std::strftime(text, sizeof text, "%Y-%m-%d %H:%M", &tm) ? text : "";
+}
+
+std::time_t file_time(const fs::path& path) {
+  std::error_code ec;
+  const auto written = fs::last_write_time(path, ec);
+  if (ec) return 0;
+  return std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(written));
+}
+
 bool menu_key(SDL_Scancode sc, Menu::Key& key) {
   switch (sc) {
     case SDL_SCANCODE_UP: case SDL_SCANCODE_KP_8: key = Menu::Key::Up; return true;
@@ -28,6 +44,7 @@ bool menu_key(SDL_Scancode sc, Menu::Key& key) {
     case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_KP_6: key = Menu::Key::Right; return true;
     case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: key = Menu::Key::Select; return true;
     case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: key = Menu::Key::Back; return true;
+    case SDL_SCANCODE_DELETE: key = Menu::Key::Delete; return true;
     default: return false;
   }
 }
@@ -249,8 +266,8 @@ void Frontend::open_menu() {
   }
   MenuPage page{"F-29 RETALIATOR", {}};
   page.items.push_back({.text = "Continue", .select = [this] { menu_.close(); }});
-  page.items.push_back({.text = "Load state", .select = [this] { open_slots(false); }});
-  page.items.push_back({.text = "Save state", .select = [this] { open_slots(true); }});
+  page.items.push_back({.text = "Save...", .select = [this] { open_slots(true); }});
+  page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
   page.items.push_back(choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}}));
@@ -288,49 +305,108 @@ void Frontend::open_controls() {
   menu_.push(std::move(page));
 }
 
+void Frontend::menu_command(Menu::Key key) {
+  if (key != Menu::Key::Select && key != Menu::Key::Delete) pending_ = Pending::None;
+  menu_.key(key);
+}
+
 void Frontend::open_slots(bool saving) {
-  if (store_.state(1).empty()) { menu_.message = "No place for savestates: no home directory"; return; }
-  MenuPage page{saving ? "SAVE STATE" : "LOAD STATE", {}, last_slot_ - 1};
-  slots_.assign(SLOTS, {});
-  for (int i = 1; i <= SLOTS; ++i) {
-    StateHeader& h = slots_[size_t(i - 1)];
-    std::ifstream in(store_.state(i), std::ios::binary);
-    std::string when = "empty";
-    const bool there = in && read_state_header(in, h);
-    if (!there) h.time = 0;
-    else if (const std::time_t t = std::time_t(h.time); const std::tm* tm = std::localtime(&t)) {
-      char text[32];
-      std::strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S", tm);
-      when = text;
+  if (store_.states_dir().empty()) { menu_.message = "No place for savestates: no home directory"; return; }
+  pending_ = Pending::None;
+  MenuPage page = make_slots(saving);
+  const bool empty = page.items.empty();
+  menu_.push(std::move(page));
+  if (empty) menu_.message = "There are no savestates";
+}
+
+MenuPage Frontend::make_slots(bool saving) {
+  struct Found { SavedState state; std::time_t time; int number; };
+  std::vector<Found> found;
+  for (const fs::path& path : store_.state_files()) {
+    std::ifstream in(path, std::ios::binary);
+    StateHeader header;
+    const StateHeaderKind kind = read_state_header(in, header);
+    if (kind == StateHeaderKind::Bad) continue;
+    Found row;
+    row.number = state_file_number(path);
+    row.state.path = path;
+    if (kind == StateHeaderKind::Ok) {
+      row.time = std::time_t(header.time);
+      row.state.picture = true;
+      row.state.header = header;
+      row.state.label = time_label(row.time);
+      if (row.state.label.empty()) row.state.label = "unknown time";
+    } else {
+      row.time = file_time(path);
+      row.state.label = time_label(row.time);
+      if (row.state.label.empty()) row.state.label = "from another version";
     }
+    found.push_back(std::move(row));
+  }
+  std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) {
+    if (a.time != b.time) return a.time > b.time;
+    return a.number > b.number;
+  });
+  slots_.clear();
+  for (Found& row : found) slots_.push_back(std::move(row.state));
+
+  MenuPage page{saving ? "SAVE" : "LOAD", {}};
+  page.hint = "Arrows, Return, Delete, Escape";
+  if (saving) page.items.push_back({.text = "New save", .select = [this] { save_new(); }});
+  for (int i = 0; i < int(slots_.size()); ++i) {
     MenuItem item;
-    item.text = (i < 10 ? " " : "") + std::to_string(i) + "  " + when;
-    item.picture = [this, i]() -> const uint32_t* { const StateHeader& s = slots_[size_t(i - 1)]; return s.time ? s.picture : nullptr; };
-    item.select = [this, i, saving] { saving ? save_slot(i) : load_slot(i); };
+    item.text = slots_[size_t(i)].label;
+    if (slots_[size_t(i)].picture)
+      item.picture = [this, i]() -> const uint32_t* { return slots_[size_t(i)].header.picture; };
+    const fs::path path = slots_[size_t(i)].path;
+    const int index = int(page.items.size());
+    item.select = [this, path, saving] { saving ? save_existing(path) : load_saved(path); };
+    item.remove = [this, path, saving, index] { delete_saved(path, saving, index); };
     page.items.push_back(std::move(item));
   }
-  overwrite_ = 0;
-  menu_.push(std::move(page));
+  return page;
 }
 
-void Frontend::save_slot(int i) {
-  if (slots_[size_t(i - 1)].time && overwrite_ != i) {
-    overwrite_ = i;
-    menu_.message = "Slot " + std::to_string(i) + " is in use. Select again to replace it.";
+void Frontend::save_new() {
+  const std::string error = write_state(store_.new_state_path(), m_, store_.checksum());
+  if (!error.empty()) { menu_.message = error; return; }
+  menu_.close();
+}
+
+void Frontend::save_existing(const fs::path& path) {
+  if (pending_ != Pending::Replace || pending_path_ != path) {
+    pending_ = Pending::Replace;
+    pending_path_ = path;
+    menu_.message = "Select again to replace";
     return;
   }
-  const std::string error = write_state(store_.state(i), m_, store_.checksum());
+  pending_ = Pending::None;
+  const std::string error = write_state(path, m_, store_.checksum());
   if (!error.empty()) { menu_.message = error; return; }
-  last_slot_ = i;
   menu_.close();
 }
 
-void Frontend::load_slot(int i) {
-  if (!slots_[size_t(i - 1)].time) { menu_.message = "This slot is empty."; return; }
-  const std::string error = load_state(store_.state(i));
+void Frontend::load_saved(const fs::path& path) {
+  const std::string error = load_state(path);
   if (!error.empty()) { menu_.message = error; return; }
-  last_slot_ = i;
   menu_.close();
+}
+
+void Frontend::delete_saved(const fs::path& path, bool saving, int index) {
+  if (pending_ != Pending::Delete || pending_path_ != path) {
+    pending_ = Pending::Delete;
+    pending_path_ = path;
+    menu_.message = "Select again to delete";
+    return;
+  }
+  pending_ = Pending::None;
+  std::error_code ec;
+  if (!fs::remove(path, ec) || ec) { menu_.message = "cannot delete " + path.string(); return; }
+  MenuPage page = make_slots(saving);
+  if (!page.items.empty()) page.at = std::min(index, int(page.items.size()) - 1);
+  const bool empty = page.items.empty();
+  menu_.replace(std::move(page));
+  menu_.message = empty ? "There are no savestates" : "Deleted";
 }
 
 std::string Frontend::load_state(const fs::path& path) {
@@ -338,6 +414,8 @@ std::string Frontend::load_state(const fs::path& path) {
   if (error.empty()) {
     input_.forget();
     native_.forget();
+    mouse_[0] = mouse_[1] = 0;
+    if (audio_) SDL_ClearAudioStream(audio_);
   }
   return error;
 }
@@ -376,7 +454,7 @@ void Frontend::poll_events() {
 void Frontend::key_event(const SDL_KeyboardEvent& e) {
   const SDL_Scancode sc = e.scancode;
   const bool alt = e.mod & SDL_KMOD_ALT;
-  if (Menu::Key k; menu_.open() && e.down && !alt && menu_key(sc, k)) { menu_.key(k); return; }
+  if (Menu::Key k; menu_.open() && e.down && !alt && menu_key(sc, k)) { menu_command(k); return; }
   if (e.repeat) return;
   if (e.down && (sc == SDL_SCANCODE_F11 || (sc == SDL_SCANCODE_RETURN && alt))) toggle_fullscreen();
   else if (sc == SDL_SCANCODE_F12) { if (e.down) toggle_menu(); }
@@ -446,8 +524,9 @@ void Frontend::pad_button(int b, bool down) {
     case SDL_GAMEPAD_BUTTON_DPAD_DOWN: menu_.key(Menu::Key::Down); break;
     case SDL_GAMEPAD_BUTTON_DPAD_LEFT: menu_.key(Menu::Key::Left); break;
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: menu_.key(Menu::Key::Right); break;
-    case SDL_GAMEPAD_BUTTON_SOUTH: menu_.key(Menu::Key::Select); break;
-    case SDL_GAMEPAD_BUTTON_EAST: menu_.key(Menu::Key::Back); break;
+    case SDL_GAMEPAD_BUTTON_SOUTH: menu_command(Menu::Key::Select); break;
+    case SDL_GAMEPAD_BUTTON_EAST: menu_command(Menu::Key::Back); break;
+    case SDL_GAMEPAD_BUTTON_WEST: menu_command(Menu::Key::Delete); break;
   }
 }
 
@@ -464,7 +543,7 @@ void Frontend::poll_pad() {
   if (dir && (dir != pad_dir_ || now >= pad_repeat_)) {
     pad_repeat_ = now + (dir != pad_dir_ ? 400 : 120);
     constexpr Menu::Key KEYS[] = {Menu::Key::Up, Menu::Key::Down, Menu::Key::Left, Menu::Key::Right};
-    menu_.key(KEYS[dir - 1]);
+    menu_command(KEYS[dir - 1]);
   }
   pad_dir_ = dir;
 }
@@ -526,7 +605,7 @@ bool Frontend::script_event(const ScriptEvent& e) {
   } else if (e.cmd == "menu") {
     Menu::Key k;
     if (arg(0) == "toggle") toggle_menu();
-    else if (menu_key(SDL_GetScancodeFromName(arg(0).c_str()), k)) menu_.key(k);
+    else if (menu_key(SDL_GetScancodeFromName(arg(0).c_str()), k)) menu_command(k);
     else return false;
   } else if (e.cmd == "set") {
     bool known = false;

@@ -55,6 +55,16 @@ if(BUILD_TESTING)
   target_link_libraries(floppy_test PRIVATE amiga)
   add_test(NAME floppy COMMAND floppy_test)
 
+  add_executable(menu_test tests/menu_test.cpp)
+  target_include_directories(menu_test PRIVATE src)
+  target_compile_options(menu_test PRIVATE -Wall -Wextra)
+  add_test(NAME menu COMMAND menu_test)
+
+  add_executable(states_test tests/states_test.cpp)
+  target_link_libraries(states_test PRIVATE amiga)
+  target_compile_options(states_test PRIVATE -Wall -Wextra)
+  add_test(NAME states COMMAND states_test)
+
   find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
     add_test(NAME did_assets COMMAND ${Python3_EXECUTABLE} -B

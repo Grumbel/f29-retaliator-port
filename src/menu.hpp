@@ -17,6 +17,7 @@ struct MenuItem {
   std::function<std::string()> value = {};  // shown on the right
   std::function<void(int)> change = {};     // left (-1) or right (1); select counts as right
   std::function<void()> select = {};
+  std::function<void()> remove = {};              // Delete or the gamepad's X
   std::function<const uint32_t*()> picture = {};  // shown while selected, Menu::PIC_W x PIC_H XRGB
 };
 
@@ -24,15 +25,17 @@ struct MenuPage {
   std::string title;
   std::vector<MenuItem> items;
   int at = 0;
+  std::string hint = {};  // last line, until there is a message
 };
 
 class Menu {
 public:
-  static constexpr int W = 480, H = 360, PIC_W = 160, PIC_H = 100;
-  enum class Key { Up, Down, Left, Right, Select, Back };
+  static constexpr int W = 480, H = 360, PIC_W = 160, PIC_H = 100, VISIBLE = 12;
+  enum class Key { Up, Down, Left, Right, Select, Back, Delete };
 
   bool open() const { return !stack_.empty(); }
   void push(MenuPage page) { stack_.push_back(std::move(page)); message.clear(); }
+  void replace(MenuPage page) { if (open()) stack_.back() = std::move(page); else push(std::move(page)); }
   void pop() { if (open()) stack_.pop_back(); }
   void close() { stack_.clear(); }
   std::string message;  // last line, until the next key
@@ -40,16 +43,19 @@ public:
   void key(Key k) {
     if (!open()) return;
     message.clear();
+    if (k == Key::Back) { pop(); return; }
     MenuPage& p = stack_.back();
     const int n = int(p.items.size());
+    if (n == 0) return;
     switch (k) {
       case Key::Up: p.at = (p.at + n - 1) % n; return;
       case Key::Down: p.at = (p.at + 1) % n; return;
-      case Key::Back: pop(); return;
       default: break;
     }
-    // A copy: the action may close this page.
+    if (p.at < 0 || p.at >= n) p.at = 0;
+    // A copy: the action may close or replace this page.
     const MenuItem item = p.items[size_t(p.at)];
+    if (k == Key::Delete) { if (item.remove) item.remove(); return; }
     if (item.change) item.change(k == Key::Left ? -1 : 1);
     else if (item.select && k == Key::Select) item.select();
   }
@@ -60,29 +66,45 @@ public:
     if (!open()) return pixels_;
     const MenuPage& p = stack_.back();
     constexpr int LINE = 16, X = 40, WIDTH = W - 2 * X;
-    const int height = LINE * (int(p.items.size()) + 5), top = (H - height) / 2;
+    const int n = int(p.items.size());
+    const int shown = std::min(n, VISIBLE);
+    const bool pictures = std::any_of(p.items.begin(), p.items.end(), [](const MenuItem& m) { return bool(m.picture); });
+    int height = LINE * (shown + 5);
+    if (pictures) height = std::max(height, 32 + PIC_H + 24);
+    height = std::min(height, H - 8);
+    const int top = std::max(4, (H - height) / 2);
     fill(X, top, WIDTH, height, 0xD8101828);
     fill(X, top, WIDTH, 22, 0xFF1C3C9C);
     print(X + 10, top + 5, p.title, 0xFFFFFFFF);
-    for (int i = 0; i < int(p.items.size()); ++i) {
+    const int at = n ? std::clamp(p.at, 0, n - 1) : 0;
+    int first = 0;
+    if (n > shown) {
+      first = at - shown / 2;
+      if (first < 0) first = 0;
+      if (first > n - shown) first = n - shown;
+    }
+    for (int row = 0; row < shown; ++row) {
+      const int i = first + row;
       const MenuItem& item = p.items[size_t(i)];
-      const int y = top + 32 + i * LINE;
-      const bool at = i == p.at, picture = at && item.picture && item.picture();
-      const bool pictures = std::any_of(p.items.begin(), p.items.end(), [](const MenuItem& m) { return bool(m.picture); });
+      const int y = top + 32 + row * LINE;
+      const bool selected = i == at;
+      const uint32_t* from = selected && item.picture ? item.picture() : nullptr;
       const int right = X + WIDTH - 10 - (pictures ? PIC_W + 10 : 0);
-      if (at) fill(X + 4, y - 2, right - X, LINE, 0xFF2C4C80);
-      print(X + 10, y, item.text, at ? 0xFFFFFFFF : 0xFFC8D0DC);
+      if (selected) fill(X + 4, y - 2, right - X, LINE, 0xFF2C4C80);
+      print(X + 10, y, item.text, selected ? 0xFFFFFFFF : 0xFFC8D0DC);
       if (item.value) {
         const std::string v = item.change ? "< " + item.value() + " >" : item.value();
-        print(right - int(v.size()) * font6x12::W, y, v, at ? 0xFFFFE070 : 0xFFA8B4C8);
+        print(right - int(v.size()) * font6x12::W, y, v, selected ? 0xFFFFE070 : 0xFFA8B4C8);
       }
-      if (!picture) continue;
-      const uint32_t* from = item.picture();
+      if (!from) continue;
       for (int r = 0; r < PIC_H; ++r)
-        for (int c = 0; c < PIC_W; ++c)
-          pixels_[size_t((top + 32 + r) * W + X + WIDTH - 10 - PIC_W + c)] = 0xFF000000 | from[r * PIC_W + c];
+        for (int c = 0; c < PIC_W; ++c) {
+          const int x = X + WIDTH - 10 - PIC_W + c, py = top + 32 + r;
+          if (py >= 0 && py < H && x >= 0 && x < W) pixels_[size_t(py * W + x)] = 0xFF000000 | (from[r * PIC_W + c] & 0xFFFFFF);
+        }
     }
-    print(X + 10, top + height - 20, message.empty() ? "Arrows, Return, Escape" : message, message.empty() ? 0xFF7888A0 : 0xFFFFE070);
+    const std::string line = !message.empty() ? message : p.hint.empty() ? std::string("Arrows, Return, Escape") : p.hint;
+    print(X + 10, top + height - 20, line, message.empty() ? 0xFF7888A0 : 0xFFFFE070);
     return pixels_;
   }
 

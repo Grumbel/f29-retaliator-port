@@ -52,22 +52,34 @@ inline std::string write_state(const std::filesystem::path& path, amiga::Machine
   return !out || ec ? "cannot write " + path.string() : "";
 }
 
-inline bool read_state_header(std::istream& in, StateHeader& h) {
+enum class StateHeaderKind { Bad, OtherVersion, Ok };
+
+// Reads the header only. A different format version is reported before the rest
+// of the header, which may not have this layout.
+inline StateHeaderKind read_state_header(std::istream& in, StateHeader& h) {
   const StateHeader expected;
-  return in.read(reinterpret_cast<char*>(&h), sizeof h) && !std::memcmp(h.magic, expected.magic, sizeof h.magic) &&
-         h.version == expected.version;
+  if (!in.read(reinterpret_cast<char*>(&h), 12) || std::memcmp(h.magic, expected.magic, sizeof h.magic) != 0)
+    return StateHeaderKind::Bad;
+  if (h.version != expected.version) return StateHeaderKind::OtherVersion;
+  if (!in.read(reinterpret_cast<char*>(&h) + 12, std::streamsize(sizeof h - 12))) return StateHeaderKind::Bad;
+  return StateHeaderKind::Ok;
 }
 
 inline std::string read_state(const std::filesystem::path& path, amiga::Machine& machine, uint32_t disk) {
   std::ifstream in(path, std::ios::binary);
   if (!in) return "cannot read " + path.string();
   StateHeader h;
-  if (!read_state_header(in, h) || h.size > (16u << 20)) return "not a savestate of this version";
-  if (h.disk != disk) return "the savestate belongs to another disk";
+  switch (read_state_header(in, h)) {
+    case StateHeaderKind::Bad: return "damaged";
+    case StateHeaderKind::OtherVersion: return "from another version";
+    case StateHeaderKind::Ok: break;
+  }
+  if (h.size > (16u << 20)) return "damaged";
+  if (h.disk != disk) return "belongs to another disk";
   std::vector<uint8_t> packed((std::istreambuf_iterator<char>(in)), {}), raw(h.size);
   uLongf n = h.size;
   if (uncompress(raw.data(), &n, packed.data(), uLong(packed.size())) != Z_OK || n != h.size ||
       crc32(0, raw.data(), uInt(n)) != h.crc || !machine.load_state(std::move(raw)))
-    return "the savestate is damaged";
+    return "damaged";
   return "";
 }
