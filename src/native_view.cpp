@@ -68,7 +68,7 @@ void NativeView::record(uint32_t screen) {
     scene.draw_tree(exact);
     s.exact = exact.pixels();
     s.height = exact.height();
-    s.frame = did::record(guest, config_.distance);
+    s.frame = did::record(guest, config_.distance, config_.smooth);
     s.finished = false;
     s.address = screen;
   } catch (const std::runtime_error&) {

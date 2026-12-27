@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -54,6 +55,86 @@ bool turn(const Matrix& a, const Matrix& b, double t, Matrix& out) {
     for (size_t q = 0; q < 3; ++q)
       for (size_t i = 0; i < 3; ++i) out[3*r + q] += a[3*r + i] * rotation[3*i + q];
   return true;
+}
+
+// Pitch, heading and roll, 4096 to a turn.
+using Angles = std::array<double, 3>;
+
+Angles read_angles(const Guest& g, uint32_t pitch, uint32_t heading, uint32_t roll) {
+  return {double(g.s16(pitch)), double(g.s16(heading)), double(g.s16(roll))};
+}
+
+// Like $88fa.
+Matrix camera_matrix(const Angles& a) {
+  double s[3], c[3];
+  for (size_t i = 0; i < 3; ++i) {
+    s[i] = std::sin(a[i] * std::numbers::pi / 2048);
+    c[i] = std::cos(a[i] * std::numbers::pi / 2048);
+  }
+  return {c[1]*c[2] - s[0]*s[1]*s[2], c[0]*s[2], s[0]*c[1]*s[2] + s[1]*c[2],
+          -s[0]*s[1]*c[2] - c[1]*s[2], c[0]*c[2], s[0]*c[1]*c[2] - s[1]*s[2],
+          -c[0]*s[1], -s[0], c[0]*c[1]};
+}
+
+// Like $8b42.
+Matrix object_matrix(const Angles& a) { return camera_matrix({-a[0], -a[1], -a[2]}); }
+
+// What the game has cut off from the angles of the player's plane ($119e4,
+// $119e6, $119e2). False if they do not come from the flight model.
+bool lost_angles(const Guest& g, Angles& lost) {
+  const Angles drawn = read_angles(g, 0x119E4, 0x119E6, 0x119E2);
+  // The flight model has the pitch, upside down, and the heading in 1/64
+  // degrees, but the roll in whole degrees.
+  const Angles exact = {180 - g.s16(0x13436) / 64.0, -g.s32(0x1313C) / 64.0, double(-g.s16(0x13138))};
+  // One degree, and the four units of the table of sines.
+  constexpr Angles MOST = {16.5, 5, 5};
+  for (size_t i = 0; i < 3; ++i) {
+    lost[i] = std::remainder(exact[i] * 4096 / 360 - drawn[i], 4096);
+    if (std::abs(lost[i]) > MOST[i]) return false;
+  }
+  return true;
+}
+
+bool similar(const Matrix& a, const Matrix& b) {
+  for (size_t i = 0; i < 9; ++i)
+    if (std::abs(a[i] - b[i]) > 0.001) return false;
+  return true;
+}
+
+void add_lost_angles(const Guest& g, Frame& f) {
+  constexpr uint32_t PLANE = 0x12AC2, PLANE_SHADOW = 0x12B1A;
+  Angles lost;
+  if (!lost_angles(g, lost)) return;
+  const auto [pitch, heading, roll] = lost;
+
+  // See $12510: how each view gets its angles from those of the plane.
+  auto view = [&f, &g](const Angles& a) -> Angles {
+    const auto [p, h, r] = a;
+    switch (f.view) {
+      case 0:
+        switch (g.u16(0x11AC4)) {
+          case 0: return {p, h, -r};
+          case 1: return {r, h - 1024, p};
+          case 2: return {-p, h + 2048, r};
+          default: return {-r, h + 1024, -p};
+        }
+      case 7: return {3072, h, 0};
+      case 9: return {p + 256, h, -r};
+      default: return {};
+    }
+  };
+  auto turned = [](Angles a, const Angles& by) {
+    for (size_t i = 0; i < 3; ++i) a[i] += by[i];
+    return a;
+  };
+  // Other views, or a camera that has left the plane, stay as they are.
+  const Angles drawn = read_angles(g, 0x119E4, 0x119E6, 0x119E2);
+  if (similar(camera_matrix(view(drawn)), f.matrix)) f.matrix = camera_matrix(view(turned(drawn, lost)));
+
+  const Angles plane = read_angles(g, PLANE + 38, PLANE + 40, PLANE + 42);
+  const Matrix before = object_matrix(plane), after = object_matrix(turned(plane, {-pitch, -heading, roll}));
+  for (Object& o : f.objects)
+    if ((o.node == PLANE || o.node == PLANE_SHADOW) && similar(before, o.rotation)) o.rotation = after;
 }
 
 class Recorder {
@@ -127,7 +208,7 @@ private:
 
 }  // namespace
 
-Frame record(const Guest& g, double distance) {
+Frame record(const Guest& g, double distance, bool exact_angles) {
   Recorder r(g);
   Frame& f = r.frame;
   f.viewport = Scene(g).viewport();
@@ -137,6 +218,7 @@ Frame record(const Guest& g, double distance) {
   r.tree(g.u32(0xA6CE));
   r.hidden(g.u32(0xA6D2));
   if (distance > 1) r.scenery(g.s16(0x88F8) * distance);
+  if (exact_angles) add_lost_angles(g, f);
   return std::move(r.frame);
 }
 

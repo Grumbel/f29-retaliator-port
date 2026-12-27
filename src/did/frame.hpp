@@ -37,7 +37,9 @@ struct Frame {
 };
 
 // `distance` multiplies how far one can see: 1 is that of the original.
-Frame record(const Guest& guest, double distance);
+// `exact_angles` turns the player's plane, and the camera with it, as exactly as
+// the game knows the angles. It draws the pitch in whole degrees only.
+Frame record(const Guest& guest, double distance, bool exact_angles = false);
 
 // Between a (t = 0) and b (t = 1). Objects that are new in b are at their place
 // at once; so is everything if the camera has been moved to another place.

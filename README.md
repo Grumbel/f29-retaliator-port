@@ -57,7 +57,8 @@ more choices:
 
 - "Motion": smooth moves everything between the game's steps, of which there are
   only about 7 to 17 per second. The view is up to one step
-  behind. With OpenGL there are as many pictures as the monitor shows.
+  behind. The plane turns as exactly as the game calculates it, instead of in
+  whole degrees. With OpenGL there are as many pictures as the monitor shows.
 - "View distance": how far away objects on the ground appear and get their details,
   up to 8 times as far as in the original. This changes only the picture.
 

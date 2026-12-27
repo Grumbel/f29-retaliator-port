@@ -447,6 +447,12 @@ Done:
 - `Frontend::show_until_next()` shows further pictures between two frames of the
   machine, as many as the display takes; `NativeView::update(later)` is the place
   in between. A display slower than the machine gets fewer pictures.
+- The flight model has the pitch at $13436 (180 degrees minus it) and the heading
+  at $1313c in 1/64 degrees, but passes the pitch on in whole degrees ($14210,
+  $1313a), and all angles are cut to 1024 steps per turn ($131e2-$1321a). In a
+  steady turn of 1.7 degrees per step the original so moves by 0.7 to 2.1. With
+  smooth motion, `did::record` puts the lost part back for the camera and the
+  player's plane. The roll ($13138) is in whole degrees in the flight model too.
 - `src/did/painter.*` projects in floating point to convex polygons; `Smooth`
   fills them with the CPU, `src/gl_view.*` with OpenGL, in painter's order without
   a depth buffer, which would change overlapping and coplanar details.
