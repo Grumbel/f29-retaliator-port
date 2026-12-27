@@ -9,6 +9,7 @@
 #include "files.hpp"
 #include "input.hpp"
 #include "menu.hpp"
+#include "native_view.hpp"
 #include "script.hpp"
 #include "settings.hpp"
 #include "slots.hpp"
@@ -52,6 +53,7 @@ private:
 
   bool open_window();
   void present();
+  SDL_Texture* update_native();
   void pace(const int16_t* audio, size_t n);
 
   void apply_settings();
@@ -83,6 +85,7 @@ private:
   amiga::Machine& m_;
   DiskStore& store_;
   Input input_;
+  NativeView native_;
   Settings settings_;
   std::filesystem::path settings_path_;
   Menu menu_;
@@ -92,6 +95,7 @@ private:
   SDL_Window* win_ = nullptr;
   SDL_Renderer* ren_ = nullptr;
   SDL_Texture* tex_ = nullptr;
+  SDL_Texture* native_tex_ = nullptr;  // of the size of native_
   SDL_Texture* menu_tex_ = nullptr;
   SDL_AudioStream* audio_ = nullptr;
   SDL_Gamepad* pad_ = nullptr;

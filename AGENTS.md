@@ -17,6 +17,8 @@ from the RoboCop 3 port, which has the same 3D engine.
   guest, `exact.*` is pixel-exact and the reference, `smooth.*` any resolution.
   `build/did_render` compares with the original and writes pictures; run it with
   `--fuzz` after changes. `docs/rendering.md` explains the 3D engine.
+- `src/native_view.*` – puts these scenes into the picture of the game; `view` in a
+  script writes it.
 - `docs/game.md` – what is known about the disk and the game code.
 
 Rules:

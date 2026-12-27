@@ -37,6 +37,11 @@ cmp "$out"/{theatre1,again}/turn.ppm
 ( { echo "0 load ../theatre1/on.state"; echo "3500 shot crash.ppm"; echo "+1 key Space"; echo "+500 shot ask.ppm"
     echo "+1 key Return"; echo "+600 quit"; } | play log --save-dir "$out/log" )
 [ -n "$(ls "$out"/log/*.adf 2>/dev/null)" ] || fail "the pilot's log was not saved"
+# The same picture with native 3D scenes, which must not change the game.
+( { echo "0 load ../theatre1/on.state"; echo "0 set native 2"; echo "1 joy dr"; echo "61 joy -"
+    echo "81 view view.ppm"; echo "81 ram turn.ram"; echo "82 quit"; } | play native )
+cmp "$out"/{theatre1,native}/turn.ram
+[ -s "$out/native/view.ppm" ] || fail "no native scene"
 # The native 3D scenes must be the same as the original's.
 render=$(dirname "$f29")/did_render
 if [ -x "$render" ]; then

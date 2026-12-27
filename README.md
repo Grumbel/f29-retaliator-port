@@ -50,5 +50,9 @@ For a quick start: type a name, Return, 1 (theatre), 6 (Zulu alert).
 | pause | P | |
 | eject | Escape twice; Q ends a mission on the runway | |
 
+"3D scenes" in the port's menu draws the view out of the cockpit and the outside
+views at 2, 4 or 8 times the original resolution. Cockpit, HUD and menus stay as
+they are.
+
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.

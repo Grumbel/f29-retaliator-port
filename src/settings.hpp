@@ -12,11 +12,13 @@
 
 struct Settings {
   int cpu_speed = 1;
+  int native = 0;  // 3D scenes: 0 = original, else drawn at this multiple of its resolution
   int filter = 0;  // picture: 0 = sharp pixels, 1 = smoothed
 
   // Calls f(key, value, least, most) for each.
   template <class F> void each(F f) {
     f("cpu_speed", cpu_speed, 1, 16);
+    f("native", native, 0, 8);
     f("filter", filter, 0, 1);
   }
 

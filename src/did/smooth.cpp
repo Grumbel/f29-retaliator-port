@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 namespace did {
 
@@ -43,12 +44,20 @@ bool Smooth::turned_away(const int* v) const {
 void Smooth::sky() {
   // How much the ray through a pixel goes down.
   const double mx = g.s16(0x8E12), my = g.s16(0x8E18), mz = g.s16(0x8E1E);
-  for (int y = 0; y < height_; ++y)
-    for (int x = 0; x < width_; ++x) {
-      const double dx = (x + 0.5) / scale_ - 0.5 - view_.center_x, dy = (y + 0.5) / scale_ - 0.5 - view_.center_y;
-      const uint8_t c = mx * dx + my * dy + mz * FOCAL > 0 ? GROUND : SKY;
-      px_[size_t(y) * size_t(width_) + size_t(x)] = uint8_t(c * 17);
+  for (int y = 0; y < height_; ++y) {
+    const double dy = (y + 0.5) / scale_ - 0.5 - view_.center_y;
+    auto down = [&](int x) { return mx * ((x + 0.5) / scale_ - 0.5 - view_.center_x) + my * dy + mz * FOCAL > 0; };
+    // It changes at most once in a row.
+    const bool left = down(0);
+    int from = 0, to = width_;
+    while (from < to) {
+      const int middle = (from + to) / 2;
+      if (down(middle) == left) from = middle + 1; else to = middle;
     }
+    const auto row = px_.begin() + std::ptrdiff_t(y) * width_;
+    std::fill(row, row + from, uint8_t((left ? GROUND : SKY) * 17));
+    std::fill(row + from, row + width_, uint8_t((left ? SKY : GROUND) * 17));
+  }
 }
 
 void Smooth::ground_dots() {

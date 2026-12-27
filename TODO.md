@@ -6,7 +6,7 @@
   are untested.
 - Analog stick; the game's mouse mode could take it.
 - Second joystick / right stick for the throttle: find the cheat mode.
-- Show the native 3D scenes of `src/did` in the window, see the work plan in
+- Native 3D scenes: interpolate them, draw them with OpenGL, see the work plan in
   docs/rendering.md.
 - Compare the native scene of the missile camera display (did_render counts it as
   an inset); no test opens it yet.

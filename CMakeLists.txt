@@ -36,15 +36,15 @@ add_library(did STATIC src/did/exact.cpp src/did/smooth.cpp)
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29-retaliator src/main.cpp src/frontend.cpp)
+add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/native_view.cpp)
 target_compile_options(f29-retaliator PRIVATE -Wall -Wextra)
-target_link_libraries(f29-retaliator PRIVATE amiga SDL3::SDL3)
+target_link_libraries(f29-retaliator PRIVATE amiga did SDL3::SDL3)
 install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
   add_executable(did_trace tools/did_trace.cpp)
   target_link_libraries(did_trace PRIVATE amiga)
-  add_executable(did_render tools/did_render.cpp)
+  add_executable(did_render tools/did_render.cpp src/native_view.cpp)
   target_link_libraries(did_render PRIVATE amiga did)
 
   # 68000 conformance: build/cpu_sst <suite>/v1/*.json.bin

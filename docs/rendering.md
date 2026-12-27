@@ -433,11 +433,14 @@ does not depend on the distance.
 
 ## Work plan
 
-1. Show `Smooth` in the frontend. Record a scene at $8232 and show it when the
-   buffers swap at $8518. Where the displayed pixel is not the colour of
-   `Exact`, keep it: this gives cockpit and HUD, as in `--picture`. A pixel of
+1. Done: `src/native_view.*` shows `Smooth` in the window (menu: 3D scenes). It
+   records a scene at $8232, one for each screen buffer, and shows it while the
+   display reads that buffer (`LineInfo::plane0`). Where the displayed pixel is
+   not the colour of `Exact`, it stays: this gives cockpit and HUD. A pixel of
    the HUD that happens to have the colour of the scene is lost.
-2. Draw with OpenGL instead of the CPU. Keep painter's order without a depth
+   A buffer swap ($8518) without a new scene ends it.
+2. Draw with OpenGL instead of the CPU, which needs up to 15 ms for a scene and
+   its picture at 8 times the resolution. Keep painter's order without a depth
    buffer; a depth buffer would change overlapping and coplanar details.
 3. Interpolate the camera and the nodes between two steps of the game for a
    smooth picture. Needs the identity of nodes and models between steps.

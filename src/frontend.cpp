@@ -35,12 +35,13 @@ bool menu_key(SDL_Scancode sc, Menu::Key& key) {
 }  // namespace
 
 Frontend::Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store)
-    : opt_(opt), m_(machine), store_(store), input_(machine) {}
+    : opt_(opt), m_(machine), store_(store), input_(machine), native_(machine) {}
 
 Frontend::~Frontend() {
   if (audio_) SDL_DestroyAudioStream(audio_);
   if (pad_) SDL_CloseGamepad(pad_);
   if (menu_tex_) SDL_DestroyTexture(menu_tex_);
+  if (native_tex_) SDL_DestroyTexture(native_tex_);
   if (tex_) SDL_DestroyTexture(tex_);
   if (ren_) SDL_DestroyRenderer(ren_);
   if (win_) SDL_DestroyWindow(win_);
@@ -118,12 +119,30 @@ void Frontend::frame(const uint32_t*, const int16_t* audio, size_t n) {
   pace(audio, n);
 }
 
+// The picture with native 3D scenes, or null if there is none.
+SDL_Texture* Frontend::update_native() {
+  const std::vector<uint32_t>* pixels = native_.picture();
+  if (!pixels) return nullptr;
+  if (native_tex_ && native_tex_->w != native_.width()) {
+    SDL_DestroyTexture(native_tex_);
+    native_tex_ = nullptr;
+  }
+  if (!native_tex_) {
+    native_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, native_.width(), native_.height());
+    if (!native_tex_) return nullptr;
+    SDL_SetTextureScaleMode(native_tex_, SDL_SCALEMODE_LINEAR);
+  }
+  SDL_UpdateTexture(native_tex_, nullptr, pixels->data(), native_.width() * 4);
+  return native_tex_;
+}
+
 void Frontend::present() {
   SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), amiga::FB_W * 4);
   SDL_SetTextureScaleMode(tex_, settings_.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
   SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
   SDL_RenderClear(ren_);
-  SDL_RenderTexture(ren_, tex_, nullptr, nullptr);
+  SDL_Texture* native = update_native();
+  SDL_RenderTexture(ren_, native ? native : tex_, nullptr, nullptr);
   if (menu_.open()) {
     SDL_UpdateTexture(menu_tex_, nullptr, menu_.draw().data(), Menu::W * 4);
     const SDL_FRect at{(VIEW_W - 800) / 2.0f, 0, 800, 600};
@@ -151,6 +170,7 @@ void Frontend::pace(const int16_t* audio, size_t n) {
 
 void Frontend::apply_settings() {
   m_.set_cpu_speed(settings_.cpu_speed);
+  native_.set_scale(settings_.native);
 }
 
 MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options) {
@@ -192,6 +212,7 @@ void Frontend::open_menu() {
   page.items.push_back({.text = "Save state", .select = [this] { open_slots(true); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
+  page.items.push_back(choice("3D scenes", settings_.native, {{0, "original"}, {2, "2x resolution"}, {4, "4x resolution"}, {8, "8x resolution"}}));
   page.items.push_back(choice("Pixels", settings_.filter, {{0, "sharp"}, {1, "smoothed"}}));
   if (win_) page.items.push_back({.text = "Full screen on / off", .select = [this] { toggle_fullscreen(); }});
   page.items.push_back({.text = "Quit", .select = [this] { quit_ = true; }});
@@ -271,6 +292,7 @@ std::string Frontend::load_state(const fs::path& path) {
   const std::string error = read_state(path, m_, store_.checksum());
   if (error.empty()) {
     input_.forget();
+    native_.forget();
   }
   return error;
 }
@@ -442,6 +464,10 @@ bool Frontend::script_event(const ScriptEvent& e) {
     m_.mouse_button(e.cmd == "rmb", num(0) != 0);
   } else if (e.cmd == "shot") {
     return written(write_ppm(arg(0), m_.framebuffer(), amiga::FB_W, amiga::FB_H, 2));
+  } else if (e.cmd == "view") {
+    const std::vector<uint32_t>* pixels = native_.picture();
+    if (!pixels) fprintf(stderr, "f29-retaliator: no native scene\n");
+    return pixels && written(write_ppm(arg(0), *pixels, native_.width(), native_.height(), 1));
   } else if (e.cmd == "save" || e.cmd == "load") {
     const std::string error = e.cmd == "save" ? write_state(arg(0), m_, store_.checksum()) : load_state(arg(0));
     if (!error.empty()) fprintf(stderr, "f29-retaliator: %s\n", error.c_str());
