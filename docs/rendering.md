@@ -433,18 +433,30 @@ does not depend on the distance.
 
 ## Work plan
 
-1. Done: `src/native_view.*` shows `Smooth` in the window (menu: 3D scenes). It
-   records a scene at $8232, one for each screen buffer, and shows it while the
-   display reads that buffer (`LineInfo::plane0`). Where the displayed pixel is
-   not the colour of `Exact`, it stays: this gives cockpit and HUD. A pixel of
-   the HUD that happens to have the colour of the scene is lost.
-   A buffer swap ($8518) without a new scene ends it.
-2. Draw with OpenGL instead of the CPU, which needs up to 15 ms for a scene and
-   its picture at 8 times the resolution. Keep painter's order without a depth
-   buffer; a depth buffer would change overlapping and coplanar details.
-3. Interpolate the camera and the nodes between two steps of the game for a
-   smooth picture. Needs the identity of nodes and models between steps.
-4. Do the same for RoboCop 3: another program format and other draw choices,
+Done:
+
+- `src/native_view.*` records a scene at $8232, one for each screen buffer, and
+  shows it while the display reads that buffer (`LineInfo::plane0`). Where the
+  displayed pixel is not the colour of `Exact`, it stays: this gives cockpit and
+  HUD. A pixel of the HUD that happens to have the colour of the scene is lost.
+  A buffer swap ($8518) without a new scene ends it.
+- `src/did/frame.*` holds a recorded scene (camera and nodes), interpolates
+  between two and draws them. A node is the same object in both if its address,
+  routine and model are the same and it has not moved more than 1000 units.
+  Changing the view or a camera jump is not interpolated.
+- `src/did/painter.*` projects in floating point to convex polygons; `Smooth`
+  fills them with the CPU, `src/gl_view.*` with OpenGL, in painter's order without
+  a depth buffer, which would change overlapping and coplanar details.
+- View distance: the game takes scenery from its k-d trees ($28082, walked by
+  $253b8) up to $88f8 (6000, in one view 8192) units away in X and Z, and each
+  model has six distance levels (points, then meshes; the first ones are often
+  empty). Both limits are multiplied. If $13110 is set, the game shows only nodes
+  with 1000 or more at +$4e; so does the port. Moving objects are only
+  those that the game itself submits.
+
+To do:
+
+1. Do the same for RoboCop 3: another program format and other draw choices,
    see above. Its fill, line and point styles have not been examined.
 
 ### Evidence and limits
@@ -471,4 +483,5 @@ scenes from 26 savestates in the four theatres (cockpit, all outside views,
 low flight, crash, missiles, explosions) and in 192,000 random scenes, where
 4% more were skipped. This covers clipping, visibility and colours, which the
 trace does not. The camera display has not been compared, as no test has opened
-it, nor the artificial horizon. `Smooth` has only been judged by eye.
+it, nor the artificial horizon. At the original resolution and view distance `Smooth` differs in about 1% of the
+pixels (at most 4.2% in a scene, 26 savestates).

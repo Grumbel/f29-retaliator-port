@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The picture of the running game with its 3D scenes drawn natively at a
-// higher resolution. What the game shows over a scene, like the cockpit, stays.
+// Takes the 3D scenes out of the running game, to be drawn natively, and what
+// the game shows over them, like the cockpit.
 #pragma once
 
 #include "amiga/machine.hpp"
+#include "did/frame.hpp"
 
 #include <array>
 #include <cstdint>
@@ -14,36 +15,54 @@
 class NativeView final : public amiga::Observer {
 public:
   static constexpr int MAX_SCALE = 8;
+  struct Config {
+    bool on = false;
+    bool smooth = true;  // move between the steps of the game
+    int distance = 4;    // how far one can see, multiple of the original
+  };
 
   explicit NativeView(amiga::Machine& machine);
 
-  // Multiple of 320x200; 0 turns it off.
-  void set_scale(int scale);
-  int scale() const { return scale_; }
-  int width() const { return 320 * scale_; }
-  int height() const { return amiga::FB_H * scale_; }
-
-  // The last frame of the machine as XRGB pixels, or null if it has no scene.
-  const std::vector<uint32_t>* picture();
+  void configure(const Config& config);
   // After loading a savestate.
   void forget();
+
+  // Call once after each frame of the machine. False if it has no scene.
+  bool update();
+
+  // After update() returned true:
+  void draw(did::Painter& out) const;
+  const did::Viewport& viewport() const { return now_.viewport; }
+  // XRGB for the styles of did::FILL. KEEP is half transparent, as is the top
+  // byte then; else that is 255.
+  std::array<uint32_t, did::FILLS> colours() const;
+  // 320x200 pixels, ARGB: transparent where the scene is.
+  const std::vector<uint32_t>& overlay() const { return overlay_; }
+  // Both, drawn with the CPU, as XRGB pixels at a multiple of 320x200. Null if
+  // that is not possible.
+  const std::vector<uint32_t>* picture(int scale);
 
   void execute(amiga::Machine& machine, uint32_t pc) override;
 
 private:
   // What has been drawn to one of the game's screen buffers.
-  struct Scene {
-    uint32_t screen = 0;  // address of the buffer, 0: none
+  struct Screen {
+    uint32_t address = 0;  // 0: no scene
     bool finished = false;
-    int height = 0;               // in original pixels
-    std::vector<uint8_t> exact;   // colours of the original
-    std::vector<uint8_t> smooth;  // see did::Smooth
+    int height = 0;              // in original pixels
+    std::vector<uint8_t> exact;  // colours of the original
+    did::Frame frame;
   };
 
-  void draw(uint32_t screen);
+  void record(uint32_t screen);
+  did::Frame current() const;
 
   amiga::Machine& m_;
-  int scale_ = 0;
-  std::array<Scene, 2> scenes_;
-  std::vector<uint32_t> picture_;
+  Config config_;
+  std::array<Screen, 2> screens_;
+  did::Frame now_, from_, to_;  // to_ is the last step of the game
+  bool moving_ = false;         // from_ and to_ are valid
+  uint64_t step_at_ = 0;        // frame of the machine
+  double step_length_ = 4;      // in frames, averaged
+  std::vector<uint32_t> overlay_, picture_;
 };

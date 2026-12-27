@@ -51,8 +51,14 @@ For a quick start: type a name, Return, 1 (theatre), 6 (Zulu alert).
 | eject | Escape twice; Q ends a mission on the runway | |
 
 "3D scenes" in the port's menu draws the view out of the cockpit and the outside
-views at 2, 4 or 8 times the original resolution. Cockpit, HUD and menus stay as
-they are.
+views at the resolution of the window, with OpenGL 3.3 (without it, at 4 times the
+original resolution). Cockpit, HUD and menus stay as they are. Then there are two
+more choices:
+
+- "Motion": smooth moves everything between the game's steps, of which there are
+  only about 7 to 17 per second. The view is up to one step behind.
+- "View distance": how far away objects on the ground appear and get their details,
+  up to 8 times as far as in the original. This changes only the picture.
 
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.

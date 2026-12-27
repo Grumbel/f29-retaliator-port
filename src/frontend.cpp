@@ -43,6 +43,7 @@ Frontend::~Frontend() {
   if (menu_tex_) SDL_DestroyTexture(menu_tex_);
   if (native_tex_) SDL_DestroyTexture(native_tex_);
   if (tex_) SDL_DestroyTexture(tex_);
+  gl_.reset();
   if (ren_) SDL_DestroyRenderer(ren_);
   if (win_) SDL_DestroyWindow(win_);
   SDL_Quit();
@@ -78,6 +79,11 @@ bool Frontend::init() {
 
 bool Frontend::open_window() {
   const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (opt_.fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+  GlView::set_attributes();
+  win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags | SDL_WINDOW_OPENGL);
+  if (win_ && (gl_ = GlView::create(win_))) return true;
+  fprintf(stderr, "f29-retaliator: no OpenGL 3.3, drawing without it\n");
+  if (win_) SDL_DestroyWindow(win_);
   win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags);
   if (!win_) return sdl_error("SDL_CreateWindow");
   ren_ = SDL_CreateRenderer(win_, nullptr);
@@ -121,22 +127,35 @@ void Frontend::frame(const uint32_t*, const int16_t* audio, size_t n) {
 
 // The picture with native 3D scenes, or null if there is none.
 SDL_Texture* Frontend::update_native() {
-  const std::vector<uint32_t>* pixels = native_.picture();
+  const std::vector<uint32_t>* pixels = native_.update() ? native_.picture(CPU_SCALE) : nullptr;
   if (!pixels) return nullptr;
-  if (native_tex_ && native_tex_->w != native_.width()) {
-    SDL_DestroyTexture(native_tex_);
-    native_tex_ = nullptr;
-  }
   if (!native_tex_) {
-    native_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, native_.width(), native_.height());
+    native_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 320 * CPU_SCALE, amiga::FB_H * CPU_SCALE);
     if (!native_tex_) return nullptr;
     SDL_SetTextureScaleMode(native_tex_, SDL_SCALEMODE_LINEAR);
   }
-  SDL_UpdateTexture(native_tex_, nullptr, pixels->data(), native_.width() * 4);
+  SDL_UpdateTexture(native_tex_, nullptr, pixels->data(), 320 * CPU_SCALE * 4);
   return native_tex_;
 }
 
+void Frontend::draw_gl() {
+  gl_->begin(VIEW_W, VIEW_H);
+  const bool linear = settings_.filter;
+  if (native_.update()) {
+    gl_->scene(native_);
+    gl_->image(native_.overlay().data(), 320, amiga::FB_H, linear, true);
+  } else {
+    gl_->image(m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, linear, false);
+  }
+  if (menu_.open()) gl_->image(menu_.draw().data(), Menu::W, Menu::H, true, true, {112.0f / VIEW_W, 0, 800.0f / VIEW_W, 1});
+}
+
 void Frontend::present() {
+  if (gl_) {
+    draw_gl();
+    gl_->end();
+    return;
+  }
   SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), amiga::FB_W * 4);
   SDL_SetTextureScaleMode(tex_, settings_.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
   SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
@@ -170,7 +189,7 @@ void Frontend::pace(const int16_t* audio, size_t n) {
 
 void Frontend::apply_settings() {
   m_.set_cpu_speed(settings_.cpu_speed);
-  native_.set_scale(settings_.native);
+  native_.configure({settings_.native != 0, settings_.smooth != 0, settings_.distance});
 }
 
 MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options) {
@@ -212,7 +231,11 @@ void Frontend::open_menu() {
   page.items.push_back({.text = "Save state", .select = [this] { open_slots(true); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
-  page.items.push_back(choice("3D scenes", settings_.native, {{0, "original"}, {2, "2x resolution"}, {4, "4x resolution"}, {8, "8x resolution"}}));
+  page.items.push_back(choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}}));
+  if (settings_.native) {
+    page.items.push_back(choice("  Motion", settings_.smooth, {{0, "original steps"}, {1, "smooth"}}));
+    page.items.push_back(choice("  View distance", settings_.distance, {{1, "original"}, {2, "2x"}, {4, "4x"}, {8, "8x"}}));
+  }
   page.items.push_back(choice("Pixels", settings_.filter, {{0, "sharp"}, {1, "smoothed"}}));
   if (win_) page.items.push_back({.text = "Full screen on / off", .select = [this] { toggle_fullscreen(); }});
   page.items.push_back({.text = "Quit", .select = [this] { quit_ = true; }});
@@ -465,9 +488,15 @@ bool Frontend::script_event(const ScriptEvent& e) {
   } else if (e.cmd == "shot") {
     return written(write_ppm(arg(0), m_.framebuffer(), amiga::FB_W, amiga::FB_H, 2));
   } else if (e.cmd == "view") {
-    const std::vector<uint32_t>* pixels = native_.picture();
+    if (gl_) {  // what the window shows, with the menu
+      draw_gl();
+      int w = 0, h = 0;
+      const std::vector<uint32_t> pixels = gl_->read(w, h);
+      return written(write_ppm(arg(0), pixels, w, h, 1));
+    }
+    const std::vector<uint32_t>* pixels = native_.update() ? native_.picture(CPU_SCALE) : nullptr;
     if (!pixels) fprintf(stderr, "f29-retaliator: no native scene\n");
-    return pixels && written(write_ppm(arg(0), *pixels, native_.width(), native_.height(), 1));
+    return pixels && written(write_ppm(arg(0), *pixels, 320 * CPU_SCALE, amiga::FB_H * CPU_SCALE, 1));
   } else if (e.cmd == "save" || e.cmd == "load") {
     const std::string error = e.cmd == "save" ? write_state(arg(0), m_, store_.checksum()) : load_state(arg(0));
     if (!error.empty()) fprintf(stderr, "f29-retaliator: %s\n", error.c_str());

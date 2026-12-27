@@ -14,7 +14,9 @@ from the RoboCop 3 port, which has the same 3D engine.
 - `src/frontend.*` – SDL3 window, sound, menu, scripted input; `src/input.hpp`,
   `src/disk_store.hpp` (which disk is used, its saved copy), `src/settings.hpp`.
 - `src/did/` – native drawing of the 3D scenes: `scene.hpp` reads them from the
-  guest, `exact.*` is pixel-exact and the reference, `smooth.*` any resolution.
+  guest, `exact.*` is pixel-exact and the reference;
+  `frame.*` (recorded scenes, interpolation, view distance) and `painter.*` draw at
+  any resolution, `smooth.*` with the CPU, `src/gl_view.*` with OpenGL.
   `build/did_render` compares with the original and writes pictures; run it with
   `--fuzz` after changes. `docs/rendering.md` explains the 3D engine.
 - `src/native_view.*` – puts these scenes into the picture of the game; `view` in a

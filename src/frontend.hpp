@@ -7,6 +7,7 @@
 #include "amiga/machine.hpp"
 #include "disk_store.hpp"
 #include "files.hpp"
+#include "gl_view.hpp"
 #include "input.hpp"
 #include "menu.hpp"
 #include "native_view.hpp"
@@ -16,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -46,6 +48,7 @@ public:
 
 private:
   static constexpr int SLOTS = 10;
+  static constexpr int CPU_SCALE = 4;  // of native 3D scenes without OpenGL
   static constexpr int COUNTS_PER_PIXEL = 4;  // of the game's mouse pointer
 
   int window_w() const { return opt_.width ? opt_.width : VIEW_W * opt_.scale / 3; }
@@ -53,6 +56,7 @@ private:
 
   bool open_window();
   void present();
+  void draw_gl();
   SDL_Texture* update_native();
   void pace(const int16_t* audio, size_t n);
 
@@ -93,9 +97,10 @@ private:
   int last_slot_ = 1, overwrite_ = 0;
 
   SDL_Window* win_ = nullptr;
-  SDL_Renderer* ren_ = nullptr;
+  std::unique_ptr<GlView> gl_;
+  SDL_Renderer* ren_ = nullptr;  // without OpenGL, else null
   SDL_Texture* tex_ = nullptr;
-  SDL_Texture* native_tex_ = nullptr;  // of the size of native_
+  SDL_Texture* native_tex_ = nullptr;
   SDL_Texture* menu_tex_ = nullptr;
   SDL_AudioStream* audio_ = nullptr;
   SDL_Gamepad* pad_ = nullptr;

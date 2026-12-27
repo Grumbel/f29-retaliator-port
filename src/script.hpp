@@ -6,7 +6,7 @@
 //   key <SDL scancode name, "_" for space> [down|up|tap]
 //   joy <subset of udlrfg, or ->   mouse <dx> <dy>   lmb|rmb <0|1>
 //   shot <file.ppm>   ram <file>   quit
-//   view <file.ppm> (with native 3D scenes; needs "set native <scale>")
+//   view <file.ppm> (what an OpenGL window shows; else only native scenes, after "set native 1")
 //   save <file>   load <file> (savestates)
 //   button <SDL gamepad button name> [down|up] (kept until changed)
 //   axes <x> <y> <left trigger> <right trigger> (up to 32767; kept)

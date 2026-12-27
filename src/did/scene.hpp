@@ -37,10 +37,67 @@ inline Vec transform(const Guest& g, const Mesh& m, int vertex) {
   return {row(0, m.origin.x), row(3, m.origin.y), row(6, m.origin.z)};
 }
 
+// Follows the program of a model with `count` vertices.
+template <class Backend>
+void run_program(const Guest& g, Backend& out, uint32_t pc, uint16_t flags, int count, int& budget, int depth = 0) {
+  auto word = [&] { pc += 2; return g.s16(pc - 2); };
+  auto vertex = [&] {
+    const int v = word();
+    if (v < 6 || v % 6 || v / 6 > count) throw std::runtime_error("bad vertex reference");
+    return v / 6 - 1;
+  };
+  std::vector<int> v;
+  if (depth > 100) throw std::runtime_error("model program calls itself");
+  while (--budget > 0) {
+    switch (word()) {
+      case 0x00: return;
+      case 0x04: { const int d = word(); pc += uint32_t(d); break; }
+      case 0x08: { const int d = word(); run_program(g, out, pc + uint32_t(d), flags, count, budget, depth + 1); break; }
+      case 0x0C: { const int bit = word(), d = word(); if (!(flags >> (bit & 31) & 1)) pc += uint32_t(d); break; }
+      case 0x10: { const int bit = word(), d = word(); if (flags >> (bit & 31) & 1) pc += uint32_t(d); break; }
+      case 0x14: {
+        int abc[3];
+        for (int& i : abc) i = vertex();
+        const int d = word();
+        if (out.turned_away(abc)) pc += uint32_t(d);
+        break;
+      }
+      case 0x18: vertex(); break;  // tests a point, but goes on in any case
+      case 0x1C: { const int c = word() / 8, a = vertex(), b = vertex(); out.line(c, a, b); break; }
+      case 0x20: {
+        const int style = word() / 4, n = word();
+        if (n < 3 || n > 48 || style < 0 || style >= FILLS) throw std::runtime_error("bad polygon");
+        v.resize(size_t(n));
+        for (int& i : v) i = vertex();
+        out.polygon(style, v.data(), n);
+        break;
+      }
+      case 0x24: {
+        const int style = word() / 4, c = vertex();
+        if (style < 0 || style >= FILLS) throw std::runtime_error("bad circle");
+        const int32_t scale = g.s32(pc);
+        pc += 4;
+        out.circle(style, c, scale);
+        break;
+      }
+      default: throw std::runtime_error("unknown model command");
+    }
+  }
+  throw std::runtime_error("model program does not end");
+}
+
+constexpr int PROGRAM_LIMIT = 20000;  // commands
+
 struct Sprite {
   int words, height, hot_x, hot_y;
   uint32_t image, mask;  // 4 bitplanes of 40 x 200 bytes; one
 };
+
+inline Sprite explosion(const Guest& g, uint32_t node) {
+  const uint32_t s = uint32_t(0x24DFA + g.s16(node + 88));
+  const uint32_t image = g.u32(0x10FF0) + g.u32(s + 8);
+  return {g.s16(s), g.s16(s + 2), g.s16(s + 4), g.s16(s + 6), image, image + 0x7D00};
+}
 
 class Scene {
 public:
@@ -85,10 +142,7 @@ private:
     const Vec at{g.s32(node + 26), g.s32(node + 30), g.s32(node + 34)};
     const uint32_t routine = g.u32(node + 48);
     if (routine == 0x24CBE) {
-      const uint32_t s = uint32_t(0x24DFA + g.s16(node + 88));
-      const uint32_t image = g.u32(0x10FF0) + g.u32(s + 8);
-      out.sprite(Sprite{g.s16(s), g.s16(s + 2), g.s16(s + 4), g.s16(s + 6), image, image + 0x7D00}, at);
-      return;
+      return out.sprite(explosion(g, node), at);
     }
     const bool shadow = routine == 0x8AB6;
     if (routine != 0x89D6 && routine != 0x8A46 && !shadow) throw std::runtime_error("unknown draw routine");
@@ -119,58 +173,8 @@ private:
     }
     if (shadow) for (size_t i : {1, 3, 4, 5, 7}) m.matrix[i] = 0;
     out.begin(m);
-    budget_ = 20000;
-    run(out, mesh + 2 + uint32_t(6 * count), g.u16(node + 56), count, 0);
-  }
-
-  mutable int budget_ = 0;
-
-  template <class Backend>
-  void run(Backend& out, uint32_t pc, uint16_t flags, int count, int depth) const {
-    auto word = [&] { pc += 2; return g.s16(pc - 2); };
-    auto vertex = [&] {
-      const int v = word();
-      if (v < 6 || v % 6 || v / 6 > count) throw std::runtime_error("bad vertex reference");
-      return v / 6 - 1;
-    };
-    std::vector<int> v;
-    if (depth > 100) throw std::runtime_error("model program calls itself");
-    while (--budget_ > 0) {
-      switch (word()) {
-        case 0x00: return;
-        case 0x04: { const int d = word(); pc += uint32_t(d); break; }
-        case 0x08: { const int d = word(); run(out, pc + uint32_t(d), flags, count, depth + 1); break; }
-        case 0x0C: { const int bit = word(), d = word(); if (!(flags >> (bit & 31) & 1)) pc += uint32_t(d); break; }
-        case 0x10: { const int bit = word(), d = word(); if (flags >> (bit & 31) & 1) pc += uint32_t(d); break; }
-        case 0x14: {
-          int abc[3];
-          for (int& i : abc) i = vertex();
-          const int d = word();
-          if (out.turned_away(abc)) pc += uint32_t(d);
-          break;
-        }
-        case 0x18: vertex(); break;  // tests a point, but goes on in any case
-        case 0x1C: { const int c = word() / 8, a = vertex(), b = vertex(); out.line(c, a, b); break; }
-        case 0x20: {
-          const int style = word() / 4, n = word();
-          if (n < 3 || n > 48 || style < 0 || style >= FILLS) throw std::runtime_error("bad polygon");
-          v.resize(size_t(n));
-          for (int& i : v) i = vertex();
-          out.polygon(style, v.data(), n);
-          break;
-        }
-        case 0x24: {
-          const int style = word() / 4, c = vertex();
-          if (style < 0 || style >= FILLS) throw std::runtime_error("bad circle");
-          const int32_t scale = g.s32(pc);
-          pc += 4;
-          out.circle(style, c, scale);
-          break;
-        }
-        default: throw std::runtime_error("unknown model command");
-      }
-    }
-    throw std::runtime_error("model program does not end");
+    int budget = PROGRAM_LIMIT;
+    run_program(g, out, mesh + 2 + uint32_t(6 * count), g.u16(node + 56), count, budget);
   }
 };
 

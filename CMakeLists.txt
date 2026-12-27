@@ -32,11 +32,11 @@ target_link_libraries(amiga PUBLIC ZLIB::ZLIB)
 target_compile_options(amiga PRIVATE -Wall -Wextra)
 
 # Native drawing of the 3D scenes, independent of the emulator
-add_library(did STATIC src/did/exact.cpp src/did/smooth.cpp)
+add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp src/did/smooth.cpp)
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/native_view.cpp)
+add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp)
 target_compile_options(f29-retaliator PRIVATE -Wall -Wextra)
 target_link_libraries(f29-retaliator PRIVATE amiga did SDL3::SDL3)
 install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})

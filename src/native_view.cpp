@@ -26,91 +26,134 @@ NativeView::NativeView(amiga::Machine& machine) : m_(machine) {
   m_.hook(this, SWAP_BUFFERS);
 }
 
-void NativeView::set_scale(int scale) {
-  scale = std::clamp(scale, 0, MAX_SCALE);
-  if (scale == scale_) return;
-  scale_ = scale;
-  forget();
+void NativeView::configure(const Config& config) {
+  if (config.on != config_.on) forget();
+  config_ = config;
 }
 
 void NativeView::forget() {
-  for (Scene& s : scenes_) s.screen = 0;
+  for (Screen& s : screens_) s.address = 0;
+  moving_ = false;
 }
 
 void NativeView::execute(amiga::Machine& m, uint32_t pc) {
-  if (!scale_) return;
+  if (!config_.on) return;
   // Other parts of the game are loaded to the same addresses.
   if (pc == BEFORE_TREE) {
-    if (m.read32(pc) == 0x4EB90000 && m.read16(pc + 4) == 0xA764 && m.read32(0xA764) == 0x203AFF68) draw(m.read32(0x119AC));
+    if (m.read32(pc) == 0x4EB90000 && m.read16(pc + 4) == 0xA764 && m.read32(0xA764) == 0x203AFF68) record(m.read32(0x119AC));
   } else if (m.read32(pc) == 0x20390001 && m.read16(pc + 4) == 0x0FD4) {
     const uint32_t screen = m.read32(DRAWN_SCREEN);
-    for (Scene& s : scenes_) {
-      if (s.screen != screen) continue;
+    for (Screen& s : screens_) {
+      if (s.address != screen) continue;
       // Without a new scene, something else is on the screen now.
-      if (s.finished) s.screen = 0;
+      if (s.finished) s.address = 0;
       s.finished = true;
     }
   }
 }
 
-void NativeView::draw(uint32_t screen) {
+void NativeView::record(uint32_t screen) {
   // Replaces the last scene in this buffer, or else the one not displayed.
   const uint32_t shown = m_.lines()[0].plane0;
-  Scene& s = scenes_[scenes_[1].screen == screen || (scenes_[0].screen != screen && scenes_[0].screen == shown)];
-  s.screen = 0;
+  Screen& s = screens_[screens_[1].address == screen || (screens_[0].address != screen && screens_[0].address == shown)];
+  s.address = 0;
   try {
     const did::Guest guest(m_.ram, m_.ram_size);
     const did::Scene scene(guest);
     const did::Viewport view = scene.viewport();
     if (view.max_x != 319 || view.max_y < 0 || view.max_y >= amiga::FB_H) return;
     did::Exact exact(guest, view);
-    did::Smooth smooth(guest, view, scale_);
-    auto all = [&](auto& out) { out.sky(); out.ground_dots(); scene.draw_tree(out); };
-    all(exact);
-    all(smooth);
+    exact.sky();
+    exact.ground_dots();
+    scene.draw_tree(exact);
     s.exact = exact.pixels();
-    s.smooth = smooth.pixels();
     s.height = exact.height();
+    s.frame = did::record(guest, config_.distance);
     s.finished = false;
-    s.screen = screen;
+    s.address = screen;
   } catch (const std::runtime_error&) {
-    // Not a scene as expected; the original picture is shown.
+    return;  // Not a scene as expected; the original picture is shown.
   }
+  // Goes on from where the picture is now.
+  const uint64_t frame = m_.frame_count();
+  if (moving_ && frame - step_at_ < 25) {
+    from_ = current();
+    step_length_ += (double(std::max<uint64_t>(1, frame - step_at_)) - step_length_) / 4;
+  } else {
+    from_ = s.frame;
+  }
+  to_ = s.frame;
+  step_at_ = frame;
+  moving_ = true;
 }
 
-const std::vector<uint32_t>* NativeView::picture() {
-  if (!scale_) return nullptr;
-  const auto& lines = m_.lines();
-  const auto it = std::find_if(scenes_.begin(), scenes_.end(),
-                               [&](const Scene& s) { return s.screen && s.finished && s.screen == lines[0].plane0; });
-  if (it == scenes_.end()) return nullptr;
+did::Frame NativeView::current() const {
+  // frame_count() has already been increased after the frame of the step.
+  return did::interpolate(from_, to_, std::clamp(double(m_.frame_count() - step_at_) / step_length_, 0.0, 1.0));
+}
 
-  const size_t scale = size_t(scale_), width = 320 * scale;
-  picture_.resize(width * size_t(height()));
-  std::array<uint32_t, 256> colours{};
-  const std::array<uint16_t, 32>* palette = nullptr;
+bool NativeView::update() {
+  if (!config_.on) return false;
+  const auto& lines = m_.lines();
+  const auto it = std::find_if(screens_.begin(), screens_.end(),
+                               [&](const Screen& s) { return s.address && s.finished && s.address == lines[0].plane0; });
+  if (it == screens_.end()) return false;
+
+  // Where the game shows the colour of its scene, that is not covered.
+  overlay_.resize(320 * amiga::FB_H);
   size_t same = 0;
   for (size_t y = 0; y < amiga::FB_H; ++y) {
     const bool inside = y < size_t(it->height);
-    if (inside && (!palette || *palette != lines[y].palette)) {
-      palette = &lines[y].palette;
-      for (size_t i = 0; i < 256; ++i) colours[i] = mix(rgb((*palette)[i & 15]), rgb((*palette)[i >> 4]));
-    }
-    const uint32_t* shown = &m_.framebuffer()[y * amiga::FB_W];
+    std::array<uint32_t, 16> colours;
+    for (size_t i = 0; i < 16; ++i) colours[i] = rgb(lines[y].palette[i]);
     for (size_t x = 0; x < 320; ++x) {
-      const uint32_t c = shown[2 * x];
-      uint32_t* out = &picture_[y * scale * width + x * scale];
       // The top byte marks sprites.
-      if (inside && c == colours[it->exact[y * 320 + x] * 17u]) {
-        ++same;
-        const uint8_t* in = &it->smooth[y * scale * width + x * scale];
-        for (size_t j = 0; j < scale; ++j)
-          for (size_t i = 0; i < scale; ++i) out[j * width + i] = colours[in[j * width + i]];
-      } else {
-        for (size_t j = 0; j < scale; ++j) std::fill_n(out + j * width, scale, c & 0xFFFFFF);
-      }
+      const uint32_t c = m_.framebuffer()[y * amiga::FB_W + 2 * x];
+      const bool scene = inside && c == colours[it->exact[y * 320 + x]];
+      same += scene;
+      overlay_[y * 320 + x] = scene ? 0 : c | 0xFF000000;
     }
   }
   // Mostly something else: the game shows another picture.
-  return same * 2 >= it->exact.size() ? &picture_ : nullptr;
+  if (same * 2 < it->exact.size()) return false;
+
+  now_ = config_.smooth && moving_ ? current() : it->frame;
+  // The view changes together with what is around it.
+  if (now_.view != it->frame.view || now_.viewport.max_y != it->frame.viewport.max_y) now_ = it->frame;
+  return true;
+}
+
+void NativeView::draw(did::Painter& out) const {
+  try {
+    did::draw(did::Guest(m_.ram, m_.ram_size), now_, config_.distance, out);
+  } catch (const std::runtime_error&) {
+    // A model is gone. The rest of the scene stays as it is.
+  }
+}
+
+std::array<uint32_t, did::FILLS> NativeView::colours() const {
+  std::array<uint32_t, did::FILLS> c;
+  const auto& palette = m_.lines()[0].palette;
+  for (size_t i = 0; i < c.size(); ++i) {
+    const did::Fill f = did::FILL[i];
+    c[i] = f.even == did::KEEP ? 0x80000000 | rgb(palette[f.odd]) : 0xFF000000 | mix(rgb(palette[f.odd]), rgb(palette[f.even]));
+  }
+  return c;
+}
+
+const std::vector<uint32_t>* NativeView::picture(int scale) {
+  if (scale < 1 || scale > MAX_SCALE) return nullptr;
+  did::Smooth scene(now_.viewport, scale);
+  draw(scene);
+  std::array<uint32_t, 256> colours;
+  const auto& palette = m_.lines()[0].palette;
+  for (size_t i = 0; i < 256; ++i) colours[i] = mix(rgb(palette[i & 15]), rgb(palette[i >> 4]));
+  const size_t n = size_t(scale), width = 320 * n;
+  picture_.resize(width * amiga::FB_H * n);
+  for (size_t y = 0; y < amiga::FB_H * n; ++y)
+    for (size_t x = 0; x < width; ++x) {
+      const uint32_t over = overlay_[y / n * 320 + x / n];
+      picture_[y * width + x] = over ? over & 0xFFFFFF : colours[scene.pixels()[y * width + x]];
+    }
+  return &picture_;
 }

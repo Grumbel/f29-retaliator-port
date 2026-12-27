@@ -282,7 +282,7 @@ private:
 int main(int argc, char** argv) {
   std::vector<std::string> states;
   std::string disk, dump, picture;
-  int frames = 500, fuzz = 0, scale = 4;
+  int frames = 500, fuzz = 0, scale = 4, distance = 1;
   unsigned seed = 1;
   bool usage = false;
   for (int i = 1; i < argc; ++i) {
@@ -293,14 +293,15 @@ int main(int argc, char** argv) {
     else if (arg == "--seed" && value) seed = unsigned(std::atoi(argv[++i]));
     else if (arg == "--picture" && value) picture = argv[++i];
     else if (arg == "--scale" && value) scale = std::atoi(argv[++i]);
+    else if (arg == "--distance" && value) distance = std::atoi(argv[++i]);
     else if (arg == "--dump" && value) dump = argv[++i];
     else if (arg[0] == '-') usage = true;
     else if (disk.empty()) disk = arg;
     else states.push_back(arg);
   }
-  if (usage || states.empty() || scale < 1 || scale > NativeView::MAX_SCALE || (!picture.empty() && states.size() != 1)) {
+  if (usage || states.empty() || scale < 1 || scale > NativeView::MAX_SCALE || distance < 1 || (!picture.empty() && states.size() != 1)) {
     fprintf(stderr, "Usage: %s [--frames N | --fuzz SCENES [--seed N]] [--dump PREFIX] DISK IN_GAME.state...\n"
-                    "       %s --picture OUT.ppm [--scale 1-8] DISK IN_GAME.state\n", argv[0], argv[0]);
+                    "       %s --picture OUT.ppm [--scale 1-8] [--distance N] DISK IN_GAME.state\n", argv[0], argv[0]);
     return 2;
   }
   DiskStore store;
@@ -321,11 +322,11 @@ int main(int argc, char** argv) {
     try {
       if (!picture.empty()) {
         NativeView view(*machine);
-        view.set_scale(scale);
+        view.configure({true, false, distance});
         for (int i = 0; i < frames && !machine->halted(); ++i) {
           machine->run_frame();
-          if (const std::vector<uint32_t>* pixels = view.picture()) {
-            if (write_ppm(picture, *pixels, view.width(), view.height(), 1)) return 0;
+          if (const std::vector<uint32_t>* pixels = view.update() ? view.picture(scale) : nullptr) {
+            if (write_ppm(picture, *pixels, 320 * scale, amiga::FB_H * scale, 1)) return 0;
             throw std::runtime_error("cannot write " + picture);
           }
         }
