@@ -42,10 +42,11 @@ bool clear(const std::vector<uint32_t>& px, pilot_card::Rect r, int stride) {
   return true;
 }
 
-// Ink in one side of a 24px arrow. side: 0 left, 1 right, 2 top, 3 bottom.
+// Ink in one side of a 12px arrow, the same size as a menu glyph.
+// side: 0 left, 1 right, 2 top, 3 bottom.
 int arrow_ink(const std::vector<uint32_t>& px, int stride, int ix, int iy, int side) {
-  const int x0 = side == 1 ? 16 : 0, y0 = side == 3 ? 16 : 0;
-  const int rw = side >= 2 ? 24 : 8, rh = side >= 2 ? 8 : 24;
+  const int x0 = side == 1 ? 8 : 0, y0 = side == 3 ? 8 : 0;
+  const int rw = side >= 2 ? 12 : 4, rh = side >= 2 ? 4 : 12;
   int n = 0;
   for (int j = 0; j < rh; ++j)
     for (int i = 0; i < rw; ++i)
@@ -127,12 +128,12 @@ int main(int argc, char** argv) {
     return fail("nothing is below the menu");
 
   // Same placement as column(): gap 4, title strip, then Brakes Gear Flaps Level.
-  const int icon_x = avoid.x + avoid.w + 4 + 12;
-  const int icon_y = 4 + (12 * 2 + 8) + 6;
+  const int icon_x = avoid.x + avoid.w + 4 + 8 + 2;
+  const int icon_y = 4 + (12 + 8) + 6;
   if (!arrow_points(xbox, W, icon_x, icon_y, 0, -1)) return fail("the brakes arrow does not point up");
-  if (!arrow_points(xbox, W, icon_x, icon_y + 24, 0, 1)) return fail("the gear arrow does not point down");
-  if (!arrow_points(xbox, W, icon_x, icon_y + 48, -1, 0)) return fail("the flaps arrow does not point left");
-  if (!arrow_points(xbox, W, icon_x, icon_y + 72, 1, 0)) return fail("the level arrow does not point right");
+  if (!arrow_points(xbox, W, icon_x, icon_y + 16, 0, 1)) return fail("the gear arrow does not point down");
+  if (!arrow_points(xbox, W, icon_x, icon_y + 32, -1, 0)) return fail("the flaps arrow does not point left");
+  if (!arrow_points(xbox, W, icon_x, icon_y + 48, 1, 0)) return fail("the level arrow does not point right");
 
   pilot_card::Pad ps;
   ps.family = pilot_card::Pad::Family::PlayStation;

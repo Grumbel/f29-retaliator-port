@@ -27,7 +27,9 @@ struct Rect { int x = 0, y = 0, w = 0, h = 0; };
 
 namespace {
 
-constexpr int SCALE = 2;
+// The menu draws this same 6x12 font at its native size, on a 16px line.
+constexpr int SCALE = 1;
+constexpr int LINE = 16;
 constexpr uint32_t INK = 0xFFE4ECF8, GOLD = 0xFFFFE070, DIM = 0xFF8AA0B8, WHITE = 0xFFFFFFFF;
 constexpr uint32_t BLACK = 0xFF101418;
 
@@ -288,7 +290,7 @@ void column(Canvas& d, Rect panel, const Pad& pad, bool flight) {
   const int slot = 16 * SCALE;
   const int label_x = panel.x + pad_x + slot + 4;
   const int right = panel.x + panel.w - pad_x;
-  const int lh = font6x12::H * SCALE;
+  const int lh = LINE;
 
   auto row = [&](const Row& r) {
     const int gw = icon_width(r.icon);
@@ -347,10 +349,9 @@ void howto(Canvas& d, Rect panel, const Pad& pad) {
   int y = panel.y + 8;
   const int bottom = panel.y + panel.h - 4;
   auto line = [&](std::string_view s, uint32_t color, int scale) {
-    const int h = font6x12::H * scale;
-    if (y + h > bottom) return false;
+    if (y + font6x12::H * scale > bottom) return false;
     rich(d, x, y, s, color, scale, pad);
-    y += h + (scale > 1 ? 0 : 2);
+    y += LINE;
     return true;
   };
   line("{south} select   {east} back   {west} delete   {start} menu", GOLD, SCALE);
