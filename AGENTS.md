@@ -13,6 +13,10 @@ from the RoboCop 3 port, which has the same 3D engine.
   (and `VERSION` increased). `src/slots.hpp` is the file format.
 - `src/frontend.*` – SDL3 window, sound, menu, scripted input; `src/input.hpp`,
   `src/disk_store.hpp` (which disk is used, its saved copy), `src/settings.hpp`.
+- `src/did/` – native drawing of the 3D scenes: `scene.hpp` reads them from the
+  guest, `exact.*` is pixel-exact and the reference, `smooth.*` any resolution.
+  `build/did_render` compares with the original and writes pictures; run it with
+  `--fuzz` after changes. `docs/rendering.md` explains the 3D engine.
 - `docs/game.md` – what is known about the disk and the game code.
 
 Rules:

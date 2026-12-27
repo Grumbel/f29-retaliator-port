@@ -37,4 +37,14 @@ cmp "$out"/{theatre1,again}/turn.ppm
 ( { echo "0 load ../theatre1/on.state"; echo "3500 shot crash.ppm"; echo "+1 key Space"; echo "+500 shot ask.ppm"
     echo "+1 key Return"; echo "+600 quit"; } | play log --save-dir "$out/log" )
 [ -n "$(ls "$out"/log/*.adf 2>/dev/null)" ] || fail "the pilot's log was not saved"
+# The native 3D scenes must be the same as the original's.
+render=$(dirname "$f29")/did_render
+if [ -x "$render" ]; then
+  pids=()
+  for i in 1 2 3 4; do
+    timeout 120 "$render" --frames 300 "$disk" "$out/theatre$i/on.state" > "$out/theatre$i/scenes.txt" 2>&1 & pids+=($!)
+    timeout 120 "$render" --fuzz 5000 --seed $i "$disk" "$out/theatre$i/on.state" > "$out/theatre$i/fuzz.txt" 2>&1 & pids+=($!)
+  done
+  for pid in "${pids[@]}"; do wait "$pid" || fail "native scenes differ, see $out/theatre*/{scenes,fuzz}.txt"; done
+fi
 echo "PASS: screenshots in $out"

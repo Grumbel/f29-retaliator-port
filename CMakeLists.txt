@@ -32,7 +32,7 @@ target_link_libraries(amiga PUBLIC ZLIB::ZLIB)
 target_compile_options(amiga PRIVATE -Wall -Wextra)
 
 # Native drawing of the 3D scenes, independent of the emulator
-add_library(did STATIC src/did/exact.cpp)
+add_library(did STATIC src/did/exact.cpp src/did/smooth.cpp)
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 

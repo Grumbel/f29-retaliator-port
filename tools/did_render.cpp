@@ -4,6 +4,7 @@
 // Draws the scenes of the running game natively and compares each pixel with
 // what the game has drawn itself. See docs/rendering.md.
 #include "did/exact.hpp"
+#include "did/smooth.hpp"
 #include "disk_store.hpp"
 #include "slots.hpp"
 
@@ -106,6 +107,62 @@ private:
   did::Guest guest_;
   Comparison& result_;
   std::optional<did::Exact> native_;
+};
+
+// Writes one picture with the scene in a higher resolution. Where the game shows
+// something else, like the cockpit or the HUD, that is kept.
+class Picture final : public amiga::Observer {
+public:
+  Picture(amiga::Machine& m, int scale) : guest_(m.ram, m.ram_size), scale_(scale) {
+    m.add_observer(this);
+    m.hook(this, 0x8232);
+    m.hook(this, 0x8518);  // shows the finished picture
+  }
+
+  bool finished = false;
+
+  void execute(amiga::Machine&, uint32_t pc) override {
+    if (finished) return;
+    if (pc == 0x8518) { finished = exact_.has_value(); return; }
+    did::Scene scene(guest_);
+    exact_.emplace(guest_, scene.viewport());
+    smooth_.emplace(guest_, scene.viewport(), scale_);
+    auto draw = [&](auto& out) { out.sky(); out.ground_dots(); scene.draw_tree(out); };
+    draw(*exact_);
+    draw(*smooth_);
+  }
+
+  // Call when the display shows the finished picture.
+  void write(const amiga::Machine& m, const std::string& path) const {
+    const int s = scale_;
+    std::vector<uint8_t> rgb(size_t(320 * s * 200 * s * 3));
+    auto expand = [](uint16_t c) { return uint32_t((c & 0xF00) << 8 | (c & 0xF0) << 4 | (c & 0xF)) * 17; };
+    for (int y = 0; y < 200; ++y) {
+      const auto& palette = m.lines()[size_t(y)].palette;
+      for (int x = 0; x < 320; ++x) {
+        const uint32_t shown = m.framebuffer()[size_t(y * amiga::FB_W + 2 * x)] & 0xFFFFFF;
+        const bool scene = y < exact_->height() && shown == expand(palette[exact_->pixels()[size_t(y * 320 + x)]]);
+        for (int i = 0; i < s * s; ++i) {
+          const int at = (y * s + i / s) * 320 * s + x * s + i % s;
+          const uint8_t mix = scene ? smooth_->pixels()[size_t(at)] : 0;
+          const uint32_t a = scene ? expand(palette[mix & 15]) : shown, b = scene ? expand(palette[mix >> 4]) : shown;
+          for (int c = 0; c < 3; ++c)
+            rgb[size_t(3 * at + c)] = uint8_t(((a >> (16 - 8 * c) & 255) + (b >> (16 - 8 * c) & 255)) / 2);
+        }
+      }
+    }
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) throw std::runtime_error("cannot write " + path);
+    fprintf(f, "P6\n%d %d\n255\n", 320 * s, 200 * s);
+    const bool ok = fwrite(rgb.data(), 1, rgb.size(), f) == rgb.size();
+    if (fclose(f) || !ok) throw std::runtime_error("cannot write " + path);
+  }
+
+private:
+  did::Guest guest_;
+  int scale_;
+  std::optional<did::Exact> exact_;
+  std::optional<did::Smooth> smooth_;
 };
 
 // Lets the game's own renderer draw its models at random places and compares.
@@ -279,8 +336,8 @@ private:
 
 int main(int argc, char** argv) {
   std::vector<std::string> states;
-  std::string disk, dump;
-  int frames = 500, fuzz = 0;
+  std::string disk, dump, picture;
+  int frames = 500, fuzz = 0, scale = 4;
   unsigned seed = 1;
   bool usage = false;
   for (int i = 1; i < argc; ++i) {
@@ -289,13 +346,16 @@ int main(int argc, char** argv) {
     if (arg == "--frames" && value) frames = std::atoi(argv[++i]);
     else if (arg == "--fuzz" && value) fuzz = std::atoi(argv[++i]);
     else if (arg == "--seed" && value) seed = unsigned(std::atoi(argv[++i]));
+    else if (arg == "--picture" && value) picture = argv[++i];
+    else if (arg == "--scale" && value) scale = std::atoi(argv[++i]);
     else if (arg == "--dump" && value) dump = argv[++i];
     else if (arg[0] == '-') usage = true;
     else if (disk.empty()) disk = arg;
     else states.push_back(arg);
   }
-  if (usage || states.empty()) {
-    fprintf(stderr, "Usage: %s [--frames N | --fuzz SCENES [--seed N]] [--dump PREFIX] DISK IN_GAME.state...\n", argv[0]);
+  if (usage || states.empty() || scale < 1 || scale > 16 || (!picture.empty() && states.size() != 1)) {
+    fprintf(stderr, "Usage: %s [--frames N | --fuzz SCENES [--seed N]] [--dump PREFIX] DISK IN_GAME.state...\n"
+                    "       %s --picture OUT.ppm [--scale 1-16] DISK IN_GAME.state\n", argv[0], argv[0]);
     return 2;
   }
   DiskStore store;
@@ -314,6 +374,16 @@ int main(int argc, char** argv) {
     comparison.dump = dump;
     unsigned scenes = 0;
     try {
+      if (!picture.empty()) {
+        Picture p(*machine, scale);
+        for (int i = 0; i < frames && !p.finished && !machine->halted(); ++i) machine->run_frame();
+        if (p.finished) {
+          for (int i = 0; i < 2; ++i) machine->run_frame();
+          p.write(*machine, picture);
+          return 0;
+        }
+        throw std::runtime_error("no scene was drawn");
+      }
       if (fuzz) {
         Fuzz f(*machine, comparison, seed);
         f.run(fuzz);

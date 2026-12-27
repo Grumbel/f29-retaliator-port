@@ -183,7 +183,7 @@ signed XYZ word triples precede a model program.
 | 04 / 08 | Relative jump / subroutine call |
 | 0c / 10 | Bit number, displacement. Branch if clear / set in node +56 |
 | 14 | Three references and displacement. Fast path branches on negative screen cross product |
-| 18 | One reference, point bounds test |
+| 18 | One reference, point bounds test. Continues in any case, so it has no effect |
 | 1c | Line style × 8, two references |
 | 20 | Fill style × 4, count, references |
 | 24 | Fill style × 4, centre reference, long scale divided by depth |
@@ -340,24 +340,109 @@ pair is (319,0). $9e72 holds absolute fill addresses. $9f64 reads the
 row offset from $ff30 and adds the screen base at ($c0). Both games
 have dedicated line routines and paths that bypass the polygon filler.
 
-## OpenGL work plan
+## Native renderer for F-29
 
-1. Attach a read-only `amiga::Observer` to the transform and dispatch
-   addresses. Copy each batch immediately. Record the active program,
-   object, display buffer, viewport, palette and draw order. Retain the
-   guest simulation, self-modifying code, culling and command branches.
-2. First replay polygon spans in an indexed 320×200 target. Compare
-   coverage with `fill` records and guest planes before HUD updates.
-   Preserve screen-space dithering and plane masks. Use the existing
-   line palette and buffer-flip timing. Keep depth testing off for parity.
-3. Replace edge walking with projected geometry, checking the same trace.
-   Clip near crossings before division. Preserve the observed winding,
-   handle degenerate faces and check edge inclusion against the span
-   reference. Then raise the viewport resolution. A depth buffer would
-   change overlapping and coplanar details and needs separate evaluation.
-4. Keep sky, cockpit, HUD, sprites and guest reads of the framebuffer
-   working during the transition. Verify compositing and back-buffer
-   ownership before suppressing any guest rasterisation.
+`src/did` draws the scenes without the emulator's help. It only reads the
+guest's memory. `scene.hpp` walks the tree and the model programs and calls a
+backend with polygons, lines, circles, points and sprites:
+
+* `Exact` reproduces the original pixel for pixel, including overflows. It is
+  the reference, and tells which pixels of a picture are not from the scene.
+* `Smooth` draws at any multiple of the resolution in floating point. Each
+  pixel holds two colours to be mixed, instead of the checkerboard.
+
+```sh
+state=$out/f/theatre1/on.state
+build/did_render --frames 500 "$f29" "$state"           # compare in flight
+build/did_render --fuzz 20000 --seed 2 "$f29" "$state"  # random scenes
+build/did_render --picture hi.ppm --scale 4 "$f29" "$state"
+```
+
+`--dump PREFIX` writes the original, the native picture and the difference of
+each scene that differs. `--fuzz` calls the guest's routines with every loaded
+model, and with made up ones for circles and rare styles, at random positions,
+angles and flags. Scenes in which the original divides by zero are skipped.
+The scene is complete at $8232, before the call of the tree traversal, and
+drawn at $8238. $8518 swaps the buffers.
+
+### Scenes
+
+| | Main | Camera display | Artificial horizon |
+|---|---|---|---|
+| Routine | $80ce loop | $15718 | $15586 |
+| Maximum X/Y | see above | 63,44 | 31,31 |
+| Sky, tree | $81fa, $8232 | $15818, $1581e | $1561e, none |
+
+The last two replace the viewport ($9eb6), the screen ($119ac), the height
+($119b0), the row pointers ($c4) and the width in words ($10976) for a while.
+A renderer must take all of these as parameters. The camera display has a range
+of 2000 ($88f8) instead of 6000 and no dots.
+
+Four draw routines occur in nodes: $89d6 (static), $8a46 (rotated), $8ab6
+(shadow) and $24cbe (explosion). Static objects are in k-d trees: links at +80
+and +84, split by the high words of X and Z in turn. $252f2 submits those
+within range of the camera. The lists at ($28082) hold the roots, those at
+($2808a) the moving objects.
+
+### Styles
+
+A fill style is one colour, or two in a checkerboard. Given for x + y odd, even:
+
+| Style | Colours |
+|---|---|
+| 0–15 | the same number |
+| 16–20 | 11,0 / 11,12 / 13,12 / 13,14 / 14,15 |
+| 21–25 | 3,4 / 4,5 / 15,6 / 4,7 / 7,8 |
+| 26–31 | 8,11 / 7,12 / 12,5 / 4,13 / 1,10 / 1,15 |
+| 32, 33 | 0 or 15 where odd, else unchanged |
+| 34, 35 | 0 |
+
+Lines and points use colours 0–15. A distant point is one pixel ($f2b2) or
+2×2 ($f2f2). Everything goes to planes 0–3 only.
+
+### Sky and ground
+
+$101a2 fills plane 0 with ones, 2 and 3 with zeros and plane 1 with zeros for
+the sky (colour 1) and ones for the ground (colour 3). The horizon goes through
+the projections of (±11500, 0, 20000), without the heading, extended to both
+sides and clipped. In `Smooth`, a pixel is ground if the ray through it goes
+down according to the second column of the camera matrix.
+
+$2497c inverts the colours of 13×13 dots on a grid of 512 units around the
+camera if it is lower than $2500 units: 1 pixel, 2 wide up to depth $400
+and 2×2 up to $200.
+
+$24cbe copies one of 8 pictures (table $24dfa: words, height, hot spot,
+offset) from the sheet at ($10ff0), with the mask $7d00 behind it. The size
+does not depend on the distance.
+
+### Mistakes of the original that `Exact` keeps
+
+* Small points of colours 3, 7 and 9 also clear planes in the other 15 pixels
+  of the word, AND instead of OR.
+* $a96a compares the line operand, 8 times the colour, with the last colour. A
+  line of colour 1 after one of colour 8 has colour 8.
+* A line lacks its last pixel. Points and dots never touch the last row and
+  column of the view.
+* After DIVS overflows, the low word of the dividend is used.
+* The fast path tests the winding from the first vertex, the near one from the
+  second. This differs when the 16-bit differences overflow.
+* The left clipper interpolates from the end with the larger Y, the right one
+  from the smaller.
+* Rounding can take a span past X 319, into the next row.
+
+## Work plan
+
+1. Show `Smooth` in the frontend. Record a scene at $8232 and show it when the
+   buffers swap at $8518. Where the displayed pixel is not the colour of
+   `Exact`, keep it: this gives cockpit and HUD, as in `--picture`. A pixel of
+   the HUD that happens to have the colour of the scene is lost.
+2. Draw with OpenGL instead of the CPU. Keep painter's order without a depth
+   buffer; a depth buffer would change overlapping and coplanar details.
+3. Interpolate the camera and the nodes between two steps of the game for a
+   smooth picture. Needs the identity of nodes and models between steps.
+4. Do the same for RoboCop 3: another program format and other draw choices,
+   see above. Its fill, line and point styles have not been examined.
 
 ### Evidence and limits
 
@@ -375,4 +460,12 @@ produced 4,835 vertices in 373 batches and 1,839 fills. All completed
 transform buffers matched. The comparison starts with the guest's
 matrix and translation. It checks projection when the guest writes
 projected words and camera coordinates on the F-29 near path. It
-does not independently verify clipping, visibility or pixel colours.
+does not independently verify clipping, visibility or pixel colours; for F-29,
+`did_render` does.
+
+`Exact` matched the guest's four bitplanes without any difference in 1,171
+scenes from 26 savestates in the four theatres (cockpit, all outside views,
+low flight, crash, missiles, explosions) and in 192,000 random scenes, where
+4% more were skipped. This covers clipping, visibility and colours, which the
+trace does not. The camera display has not been compared, as no test has opened
+it, nor the artificial horizon. `Smooth` has only been judged by eye.
