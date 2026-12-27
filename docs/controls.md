@@ -66,10 +66,10 @@ The throttle is `$13112`, from 0 to 500 (`$1f4`).
 | S | `$21` | stealth. Toggles `$11aea`; while that word is set, the weapon path at `$14ea0` does not run |
 | H | `$25` | HUD. Toggles `$16c10`; while it is 0 the HUD draw at `$162be` returns |
 | D | `$22` | how much of the world is drawn. Toggles `$11ac0` and sets `$88f8` to `$2000` or `$1770`; that word is passed into the view setup at `$15764` |
-| R | `$13` | radar range `$11ae0`, cycling 10, 9, 8, 7 |
+| R | `$13` | radar range `$11ae0`. The settings are 7, 8, 9 and 10; each press takes the previous one, and 7 wraps to 10 |
 | P | `$19` | pauses. The loop at `$187b6` waits until P is pressed again |
 | Escape | `$45` | eject. The first press sets `$11ac8` to 20 steps and clears the three displays. A second press while that word is still set selects view 4 and leaves the aircraft (`$18b02`) |
-| C | `$33` | toggles `$11a18`. One way clears stealth and marks the instruments to be redrawn (`$11bfa`, `$11bfc`). The other redraws all three displays and sets their mode numbers to `-1` |
+| C | `$33` | toggles `$11a18`. One way clears stealth and sets `$11bfa` and `$11bfc`. The other redraws all three displays and sets their mode numbers to `-1` |
 | E | `$12` | toggles `$11a14`, posts message `$2c` or `$2d`, and sets `$2206e` to `$c8` or `$190`. What that changes in the air is not known; in Zulu alert it has no visible effect |
 
 Q does nothing in the air (its handler is `rts`). After the landing, the text
@@ -93,8 +93,8 @@ overlay on that view. A full turn of these angles is `$1000`.
 |---|---|---|---|---|
 | F1 | `$50` | 0 | 0 | cockpit, ahead |
 | F2 | `$51` | 0 | 2 | cockpit, behind (`$800`, a half turn) |
-| F3 | `$52` | 0 | 3 | cockpit, to one side (`+$400`, a quarter turn) |
-| F4 | `$53` | 0 | 1 | cockpit, to the other side (`-$400`) |
+| F3 | `$52` | 0 | 3 | cockpit, left: a quarter turn added to `$119e6` |
+| F4 | `$53` | 0 | 1 | cockpit, right: a quarter turn taken from `$119e6` |
 | F5 | `$54` | 1 | | outside |
 | F6 | `$55` | 5 | | outside |
 | F9 | `$58` | 3 | | outside |
@@ -156,10 +156,10 @@ While `$11ac6` is set (the aircraft has been left), the stick is not read.
 ## Mouse
 
 Mouse mode reads port 1, `$dff00a`, at `$17c2c`. The movement since last time
-is kept, divided by 4, and added to the same position words (`$17e4c` wraps
-through 0 and 319, `$17e50` stops at 0 and 199). The control routine is
-`$13390`: it steers toward that position, with the same rate limits as the
-keys (10 and, for pitch, the routine that follows).
+is kept, divided by 4, and added to the stick position (`$17e4c` runs from 0
+to 319, `$17e50` from 0 to 199). The control routine `$13390` steers toward
+that position. The roll command and the pitch command are each at most 10
+either way.
 
 | Button | Hardware | What it does |
 |---|---|---|
@@ -225,5 +225,5 @@ sends B while it is past the threshold.
 | Back | G, gear |
 | D-pad up, down, left, right | F1, F2, F3, F4 |
 
-Nothing on the gamepad sends X (drop the lock) or keypad `0` (chaff). In the
+Nothing on the gamepad sends the X key (drop the lock) or keypad `0` (chaff). In the
 port's own menu the left stick and the D-pad move, A selects and B goes back.

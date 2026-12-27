@@ -13,6 +13,8 @@ which unpack themselves. The pilot's log is written to tracks 158 and 159.
 
 ## Input
 
+The keys, the joystick and the mouse are listed in [controls.md](controls.md).
+
 - $26de: keyboard interrupt in the menus: characters, table $2756, queue $27d6
 - $1760e: the one in flight: raw key in $17730 (event), $17731 (last one held),
   and by raw key at $1837e: 1 down, $ff up
