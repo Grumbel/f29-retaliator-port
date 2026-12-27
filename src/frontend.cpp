@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "frontend.hpp"
+#include "pilot_card.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <string>
 
 namespace fs = std::filesystem;
 
@@ -49,6 +51,72 @@ bool menu_key(SDL_Scancode sc, Menu::Key& key) {
   }
 }
 
+const char* face_name(SDL_Gamepad* pad, SDL_GamepadButton button) {
+  const SDL_GamepadType type = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_STANDARD;
+  const SDL_GamepadButtonLabel label = pad ? SDL_GetGamepadButtonLabel(pad, button)
+                                           : SDL_GetGamepadButtonLabelForType(type, button);
+  switch (label) {
+    case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+    case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+    case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+    default: return "A";
+  }
+}
+
+// Shoulder names for the pad family SDL reports. `trigger` is the axis button.
+const char* shoulder_name(SDL_Gamepad* pad, bool right, bool trigger) {
+  const SDL_GamepadType type = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_STANDARD;
+  const bool ps = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+  const bool nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+      || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+      || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+      || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+  if (ps) return right ? (trigger ? "R2" : "R1") : (trigger ? "L2" : "L1");
+  if (nintendo) return right ? (trigger ? "ZR" : "R") : (trigger ? "ZL" : "L");
+  return right ? (trigger ? "RT" : "RB") : (trigger ? "LT" : "LB");
+}
+
+pilot_card::Pad prompts_for(SDL_Gamepad* pad) {
+  using Face = pilot_card::Pad::Face;
+  pilot_card::Pad out;
+  const SDL_GamepadType type = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_STANDARD;
+  switch (type) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+      out.family = pilot_card::Pad::Family::PlayStation;
+      break;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+      out.family = pilot_card::Pad::Family::Nintendo;
+      break;
+    default: break;
+  }
+  auto face = [&](SDL_GamepadButton b) {
+    switch (pad ? SDL_GetGamepadButtonLabel(pad, b) : SDL_GetGamepadButtonLabelForType(type, b)) {
+      case SDL_GAMEPAD_BUTTON_LABEL_B: return Face::B;
+      case SDL_GAMEPAD_BUTTON_LABEL_X: return Face::X;
+      case SDL_GAMEPAD_BUTTON_LABEL_Y: return Face::Y;
+      case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return Face::Cross;
+      case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return Face::Circle;
+      case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return Face::Square;
+      case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return Face::Triangle;
+      default: return Face::A;
+    }
+  };
+  out.south = face(SDL_GAMEPAD_BUTTON_SOUTH);
+  out.east = face(SDL_GAMEPAD_BUTTON_EAST);
+  out.west = face(SDL_GAMEPAD_BUTTON_WEST);
+  out.north = face(SDL_GAMEPAD_BUTTON_NORTH);
+  return out;
+}
+
 }  // namespace
 
 Frontend::Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store)
@@ -57,6 +125,7 @@ Frontend::Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store
 Frontend::~Frontend() {
   if (audio_) SDL_DestroyAudioStream(audio_);
   if (pad_) SDL_CloseGamepad(pad_);
+  if (help_tex_) SDL_DestroyTexture(help_tex_);
   if (menu_tex_) SDL_DestroyTexture(menu_tex_);
   if (native_tex_) SDL_DestroyTexture(native_tex_);
   if (tex_) SDL_DestroyTexture(tex_);
@@ -108,8 +177,10 @@ bool Frontend::open_window() {
   SDL_SetRenderLogicalPresentation(ren_, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, amiga::FB_W, amiga::FB_H);
   menu_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, Menu::W, Menu::H);
-  if (!tex_ || !menu_tex_) return sdl_error("SDL_CreateTexture");
+  help_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, VIEW_W, VIEW_H);
+  if (!tex_ || !menu_tex_ || !help_tex_) return sdl_error("SDL_CreateTexture");
   SDL_SetTextureBlendMode(menu_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+  SDL_SetTextureBlendMode(help_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
   return true;
 }
 
@@ -164,8 +235,31 @@ bool Frontend::draw_gl(double later) {
   } else {
     gl_->image(m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, linear, false);
   }
-  if (menu_.open()) gl_->image(menu_.draw().data(), Menu::W, Menu::H, true, true, {112.0f / VIEW_W, 0, 800.0f / VIEW_W, 1});
+  if (menu_.open()) {
+    const auto& menu = menu_.draw();
+    draw_help();
+    gl_->image(help_px_.data(), VIEW_W, VIEW_H, false, true);
+    gl_->image(menu.data(), Menu::W, Menu::H, true, true, menu_dest());
+  }
   return native && native_.smooth();
+}
+
+SDL_FRect Frontend::menu_dest() const {
+  const float s = float(VIEW_H) / float(Menu::H);
+  const float mw = float(Menu::W) * s;
+  return {(float(VIEW_W) - mw) / 2.f, 0.f, mw, float(VIEW_H)};
+}
+
+void Frontend::draw_help() {
+  help_px_.assign(size_t(VIEW_W * VIEW_H), 0);
+  const Menu::Rect m = menu_.panel();
+  const SDL_FRect at = menu_dest();
+  const float s = at.w / float(Menu::W);
+  const float x0 = at.x + float(m.x) * s, y0 = at.y + float(m.y) * s;
+  const float x1 = at.x + float(m.x + m.w) * s, y1 = at.y + float(m.y + m.h) * s;
+  const pilot_card::Rect avoid{int(std::floor(x0)), int(std::floor(y0)),
+                               int(std::ceil(x1)) - int(std::floor(x0)), int(std::ceil(y1)) - int(std::floor(y0))};
+  pilot_card::draw(help_px_.data(), VIEW_W, VIEW_H, avoid, prompts_for(pad_));
 }
 
 bool Frontend::present(double later) {
@@ -181,8 +275,12 @@ bool Frontend::present(double later) {
   SDL_Texture* native = update_native();
   SDL_RenderTexture(ren_, native ? native : tex_, nullptr, nullptr);
   if (menu_.open()) {
-    SDL_UpdateTexture(menu_tex_, nullptr, menu_.draw().data(), Menu::W * 4);
-    const SDL_FRect at{(VIEW_W - 800) / 2.0f, 0, 800, 600};
+    const auto& menu = menu_.draw();
+    draw_help();
+    SDL_UpdateTexture(help_tex_, nullptr, help_px_.data(), VIEW_W * 4);
+    SDL_RenderTexture(ren_, help_tex_, nullptr, nullptr);
+    SDL_UpdateTexture(menu_tex_, nullptr, menu.data(), Menu::W * 4);
+    const SDL_FRect at = menu_dest();
     SDL_RenderTexture(ren_, menu_tex_, nullptr, &at);
   }
   SDL_RenderPresent(ren_);
@@ -283,21 +381,36 @@ void Frontend::open_menu() {
 
 void Frontend::open_controls() {
   MenuPage page{"CONTROLS", {}};
-  auto line = [&page](const char* text, const char* value) {
-    page.items.push_back({.text = text, .value = [value] { return std::string(value); }});
+  auto line = [&page](const char* text, std::function<std::string()> value) {
+    page.items.push_back({.text = text, .value = std::move(value)});
   };
-  line("Fly", "left stick, arrows");
-  line("Fire", "A, RT, Space, right Ctrl");
-  line("Throttle", "LB, RB, keys - and =");
-  line("Afterburner", "Y, 8");
-  line("Next weapon", "B, Return");
-  line("Lock target", "X, T");
-  line("Brakes, flaps, gear", "LT, L3, Back or B, F, G");
-  line("Chaff, flare", "R3 (flare), keypad 0 and .");
-  line("Views", "D-pad, F1 to F10, 4 to 7");
-  line("Joystick, mouse, keyboard", "J, M, K");
-  line("Eject, pause", "Escape twice, P");
-  line("This menu", "Start, F12");
+  auto plain = [&line](const char* text, const char* value) { line(text, [value] { return std::string(value); }); };
+  auto face = [this](SDL_GamepadButton b) { return std::string(face_name(pad_, b)); };
+  auto hold = [this](bool right) { return std::string(shoulder_name(pad_, right, false)); };
+  plain("Fly", "left stick, arrows");
+  plain("Throttle", "right stick, - and =");
+  line("Fire", [face, this] { return face(SDL_GAMEPAD_BUTTON_SOUTH) + ", " + shoulder_name(pad_, true, true) + ", Space"; });
+  line("Next weapon", [face] { return face(SDL_GAMEPAD_BUTTON_EAST) + ", Return"; });
+  line("Lock target", [face] { return face(SDL_GAMEPAD_BUTTON_WEST) + ", T"; });
+  line("Drop the lock", [face] { return face(SDL_GAMEPAD_BUTTON_NORTH) + ", X"; });
+  plain("Brakes", "D-pad up, B");
+  plain("Flaps", "D-pad left, F");
+  plain("Landing gear", "D-pad down, G");
+  plain("Level the wings", "D-pad right, Home");
+  plain("Chaff", "left stick click, keypad 0");
+  plain("Flare", "right stick click, keypad .");
+  line("Displays 1, 2, 3", [hold] { return hold(true) + " + left, up, right"; });
+  line("Stealth", [hold] { return hold(true) + " + down, S"; });
+  line("Afterburner", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_SOUTH) + ", 8"; });
+  line("Radar range", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_EAST) + ", R"; });
+  line("Cockpit view", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_WEST) + " cycles F1-F4"; });
+  line("HUD", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_NORTH) + ", H"; });
+  plain("Outside views", "F5, F6, F9, F10, 4");
+  plain("Ahead, look up, missile", "6, 7, 5");
+  plain("Pause, eject", "P, Escape twice");
+  plain("End on the runway", "Q");
+  plain("Joystick, mouse, keys", "J, M, K");
+  plain("This menu", "Start, F12");
   page.items.push_back({.text = "Gamepad", .value = [this] {
     const char* name = pad_ ? SDL_GetGamepadName(pad_) : nullptr;
     return std::string(name ? name : pad_ ? "connected" : "none").substr(0, 40);
@@ -534,7 +647,8 @@ void Frontend::poll_pad() {
   auto axis = [this](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(pad_, a)); };
   const int x = axis(SDL_GAMEPAD_AXIS_LEFTX), y = axis(SDL_GAMEPAD_AXIS_LEFTY);
   if (!menu_.open()) {
-    input_.axes(x, y, axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    input_.axes(x, y, axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY),
+                axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
     return;
   }
   constexpr int DEAD = 18000;
@@ -581,7 +695,8 @@ bool Frontend::script_event(const ScriptEvent& e) {
     if (b == SDL_GAMEPAD_BUTTON_INVALID) return false;
     pad_button(b, arg(1) != "up");
   } else if (e.cmd == "axes") {
-    input_.axes(num(0), num(1), num(2), num(3));
+    if (e.args.size() >= 6) input_.axes(num(0), num(1), num(2), num(3), num(4), num(5));
+    else input_.axes(num(0), num(1), 0, 0, num(2), num(3));
   } else if (e.cmd == "mouse") {
     m_.mouse_move(num(0), num(1));
   } else if (e.cmd == "lmb" || e.cmd == "rmb") {

@@ -60,6 +60,12 @@ if(BUILD_TESTING)
   target_compile_options(menu_test PRIVATE -Wall -Wextra)
   add_test(NAME menu COMMAND menu_test)
 
+  add_executable(card_test tests/card_test.cpp)
+  target_include_directories(card_test PRIVATE src)
+  target_link_libraries(card_test PRIVATE SDL3::SDL3)
+  target_compile_options(card_test PRIVATE -Wall -Wextra)
+  add_test(NAME card COMMAND card_test)
+
   add_executable(states_test tests/states_test.cpp)
   target_link_libraries(states_test PRIVATE amiga)
   target_compile_options(states_test PRIVATE -Wall -Wextra)

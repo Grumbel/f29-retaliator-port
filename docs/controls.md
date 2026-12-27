@@ -208,22 +208,50 @@ opens the port's menu and releases the mouse; click the window to give the
 mouse back. F11, or Alt+Return, toggles full screen. Neither of those reaches
 the game.
 
-The gamepad buttons that are held send one raw key. A and the right trigger
-are the joystick fire, and the left stick is the joystick. The left trigger
-sends B while it is past the threshold.
+While the menu is open the game waits, and a card is drawn in the space to the
+left of the menu, to the right of it, and below it. The card is the control
+list and a short version of takeoff, landing and fighting, from the manual
+(thrust, the speeds that damage the gear and the flaps, chaff, flares, stealth,
+Zulu alert). Face buttons are drawn from `SDL_GetGamepadButtonLabel` and the
+shoulders from `SDL_GetGamepadType`, so an Xbox pad shows A/B/X/Y and LB/RB,
+a PlayStation pad the shapes and L1/R1, and a Nintendo pad that family's letters.
+
+The left stick is the joystick. The right stick's vertical axis holds `-` or
+`=` (the keys the game repeats every step). Inside 10000 of centre it does
+nothing; further out, the key is held for more of each four frames, and past
+26000 it is held the whole time. Up is more thrust. This is not the port-1
+cheat: that stick also writes the pitch word. The right stick's horizontal
+axis is not used. The right trigger is the joystick fire, with the same
+hysteresis as before. The left trigger is not used.
+
+LB and RB are shifts and send no key by themselves. The shift counts only when
+it is already held and the other button then goes down. Letting the shift go,
+or pressing it while the other button is held, does not change that button.
+
+LB and the west button walk the cockpit views. Each press sends the next of
+F1, F2, F3 and F4, and then F1 again.
+
+The letters below are the Xbox arrangement. On a PlayStation pad the same
+positions are Cross, Circle, Square and Triangle. On a Nintendo pad the south
+button is labelled B and the east button A, and the other two are swapped as
+well. The card shows the label of the connected pad. The binding is by
+position, not by that label.
 
 | Gamepad | Sends |
 |---|---|
-| A, right trigger | joystick fire |
-| B | Return, next weapon |
-| X | T, lock |
-| Y | `8`, afterburner |
-| LB, RB | `-` and `=`, throttle |
-| left trigger | B, brakes |
-| left stick button | F, flaps |
+| A (south), right trigger | joystick fire |
+| B (east) | Return, next weapon |
+| X (west) | T, lock a target |
+| Y (north) | X, drop the lock |
+| D-pad up, left, down | B brakes, F flaps, G gear |
+| D-pad right | Help (Home), level the wings |
+| left stick button | keypad `0`, chaff |
 | right stick button | keypad `.`, flare |
-| Back | G, gear |
-| D-pad up, down, left, right | F1, F2, F3, F4 |
+| right stick up, down | `=` and `-`, throttle |
+| RB + D-pad left, up, right | `1`, `2`, `3`, the three displays |
+| RB + D-pad down | S, stealth |
+| LB + A, B, Y | `8` afterburner, R radar range, H HUD |
+| LB + X | F1, then F2, F3, F4, then F1 |
 
-Nothing on the gamepad sends the X key (drop the lock) or keypad `0` (chaff). In the
-port's own menu the left stick and the D-pad move, A selects and B goes back.
+In the port's own menu the left stick and the D-pad move, the south button
+selects, the east button goes back and the west button deletes.

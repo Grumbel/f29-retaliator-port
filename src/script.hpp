@@ -10,6 +10,7 @@
 //   save <file>   load <file> (savestates)
 //   button <SDL gamepad button name> [down|up] (kept until changed)
 //   axes <x> <y> <left trigger> <right trigger> (up to 32767; kept)
+//   axes <lx> <ly> <rx> <ry> <left trigger> <right trigger>
 //   menu toggle|<key name> (the port's menu; headless, the game goes on)
 //   set <setting> <number> (as in the settings file)
 //   profile <file> (first use starts it, the second writes it)

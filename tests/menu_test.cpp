@@ -33,6 +33,9 @@ int main() {
   menu.message = "There are no savestates";
   const auto& empty = menu.draw();
   if (empty.size() != size_t(Menu::W * Menu::H) || !has(empty, 0xFF1C3C9C)) return fail("empty page is not drawn");
+  const Menu::Rect panel = menu.panel();
+  if (panel.x != 40 || panel.y != 8 || panel.w != 400 || panel.h <= 0 || panel.y + panel.h >= Menu::H)
+    return fail("the panel is not kept at the top");
   menu.key(Menu::Key::Back);
   if (menu.open()) return fail("Back did not close the only page");
 

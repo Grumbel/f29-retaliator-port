@@ -32,6 +32,10 @@ class Menu {
 public:
   static constexpr int W = 480, H = 360, PIC_W = 160, PIC_H = 100, VISIBLE = 12;
   enum class Key { Up, Down, Left, Right, Select, Back, Delete };
+  struct Rect { int x = 0, y = 0, w = 0, h = 0; };
+
+  // The panel drawn by the last draw(), in menu pixels. The pilot card uses
+  // the room around it. The panel stays at the top so that room is below.
 
   bool open() const { return !stack_.empty(); }
   void push(MenuPage page) { stack_.push_back(std::move(page)); message.clear(); }
@@ -39,6 +43,7 @@ public:
   void pop() { if (open()) stack_.pop_back(); }
   void close() { stack_.clear(); }
   std::string message;  // last line, until the next key
+  Rect panel() const { return panel_; }
 
   void key(Key k) {
     if (!open()) return;
@@ -63,6 +68,7 @@ public:
   // W x H pixels, ARGB with premultiplied alpha.
   const std::vector<uint32_t>& draw() {
     pixels_.assign(size_t(W * H), 0);
+    panel_ = {};
     if (!open()) return pixels_;
     const MenuPage& p = stack_.back();
     constexpr int LINE = 16, X = 40, WIDTH = W - 2 * X;
@@ -71,8 +77,9 @@ public:
     const bool pictures = std::any_of(p.items.begin(), p.items.end(), [](const MenuItem& m) { return bool(m.picture); });
     int height = LINE * (shown + 5);
     if (pictures) height = std::max(height, 32 + PIC_H + 24);
-    height = std::min(height, H - 8);
-    const int top = std::max(4, (H - height) / 2);
+    height = std::min(height, H - 16);
+    const int top = 8;
+    panel_ = {X, top, WIDTH, height};
     fill(X, top, WIDTH, height, 0xD8101828);
     fill(X, top, WIDTH, 22, 0xFF1C3C9C);
     print(X + 10, top + 5, p.title, 0xFFFFFFFF);
@@ -128,4 +135,5 @@ private:
 
   std::vector<MenuPage> stack_;
   std::vector<uint32_t> pixels_;
+  Rect panel_{};
 };

@@ -28,23 +28,31 @@ settings, and releases the mouse. F11 toggles full screen.
 
 For a quick start: type a name, Return, 1 (theatre), 6 (Zulu alert).
 
+The names A, B, X and Y below are the Xbox arrangement. A PlayStation pad
+shows Cross, Circle, Square and Triangle, and a Nintendo pad swaps the
+letters. The card drawn around the menu uses whichever the pad reports.
+
 | | Keyboard | Gamepad |
 |---|---|---|
 | fly | cursor keys | left stick |
-| fire | Space, right Ctrl | A, right trigger |
-| throttle | - and = | LB, RB |
-| afterburner | 8 | Y |
+| throttle | - and = | right stick up and down |
+| fire | Space, right Ctrl | right trigger, A |
 | next weapon | Return | B |
-| lock target, release it | T, X | X, - |
-| brakes, flaps, gear | B, F, G | left trigger, left stick button, Back |
-| chaff, flare | keypad 0 and . | -, right stick button |
-| front, back, left, right | F1, F2, F3, F4 | D-pad up, down, left, right |
+| lock a target | T | X |
+| drop the lock | X | Y |
+| brakes, flaps, gear | B, F, G | D-pad up, left, down |
+| level the plane | Home (Help) | D-pad right |
+| chaff, flare | keypad 0 and . | left and right stick buttons |
+| displays 1, 2, 3 | 1, 2, 3 | RB + D-pad left, up, right |
+| stealth | S | RB + D-pad down |
+| afterburner | 8 | LB + A |
+| radar range | R | LB + B |
+| cockpit front, rear, left, right | F1, F2, F3, F4 | LB + X cycles them |
+| HUD | H | LB + Y |
 | no cockpit, look up | 6, 7 | |
 | outside views | F5, F6, F9, F10, 4 | |
 | missile (after firing one) | 5 | |
-| cockpit displays | 1, 2, 3; C all | |
-| radar range, HUD, stealth | R, H, S | |
-| level the plane | Home (Help) | |
+| all three displays | C | |
 | 3D detail | D | |
 | joystick, mouse, keyboard | J, M, K | |
 | pause | P | |
