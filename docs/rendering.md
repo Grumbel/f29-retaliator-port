@@ -463,10 +463,8 @@ Done:
   with 1000 or more at +$4e; so does the port. Moving objects are only
   those that the game itself submits.
 
-To do:
-
-1. Do the same for RoboCop 3: another program format and other draw choices,
-   see above. Its fill, line and point styles have not been examined.
+The RoboCop 3 port has the same now; its `docs/rendering.md` explains the other
+program format and draw choices.
 
 ### Evidence and limits
 
