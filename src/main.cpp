@@ -19,23 +19,27 @@ void usage(FILE* out) {
           "DISK is the original Amiga disk: an ADF image, a ZIP file with it inside, or a\n"
           "directory. If there are several versions, one that is known to work is used.\n"
           "\n"
-          "  --ntsc             60 Hz NTSC Amiga (default: 50 Hz PAL)\n"
-          "  --cpu-speed N      N times the speed of the Amiga 500's CPU (1-16); also makes\n"
-          "                     the game run faster (default: 1, or as set in the menu)\n"
-          "  --disk-speed N     N times the speed of the disk drive (1-100, default 1)\n"
-          "  --scale N          window size, about N x 341x200 (default 3)\n"
-          "  --size WxH         window size in pixels\n"
-          "  --fullscreen       start in full screen (toggle: F11 or Alt+Return)\n"
-          "  --save-dir DIR     where changes to the disk and savestates are kept\n"
-          "                     (default: $XDG_DATA_HOME/f29-retaliator)\n"
-          "  --no-save          discard changes to the disk\n"
+          "  --ntsc               60 Hz NTSC Amiga (default: 50 Hz PAL)\n"
+          "  --cpu-speed N        N times the speed of the Amiga 500's CPU (1-16); also makes\n"
+          "                       the game run faster (default: 1, or as set in the menu)\n"
+          "  --disk-speed N       N times the speed of the disk drive (1-100, default 1)\n"
+          "  --scale N            window size, about N x 341x200 (default 3)\n"
+          "  --size WxH           window size in pixels\n"
+          "  --fullscreen         start in full screen (toggle: F11 or Alt+Return)\n"
+          "  --vr                 head-mounted display via OpenXR (or F29_VR_SIM)\n"
+          "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
+          "  --vr-mono            VR without stereo eye separation\n"
+          "  --save-dir DIR       where changes to the disk and savestates are kept\n"
+          "                       (default: $XDG_DATA_HOME/f29-retaliator)\n"
+          "  --no-save            discard changes to the disk\n"
           "\n"
           "Testing:\n"
-          "  --headless         no window and no sound, as fast as possible\n"
-          "  --script FILE      play back scripted input (see src/script.hpp)\n"
-          "  --frames N         quit after N frames\n"
-          "  --wav FILE         record the sound\n"
-          "  --verbose          log disk accesses and display modes\n");
+          "  --headless           no window and no sound, as fast as possible\n"
+          "  --fast               do not wait for real-time pacing\n"
+          "  --script FILE        play back scripted input (see src/script.hpp)\n"
+          "  --frames N           quit after N frames\n"
+          "  --wav FILE           record the sound\n"
+          "  --verbose            log disk accesses and display modes\n");
 }
 
 bool parse_args(int argc, char** argv, Options& opt) {
@@ -67,9 +71,18 @@ bool parse_args(int argc, char** argv, Options& opt) {
           std::max(opt.width, opt.height) > 8192) { fprintf(stderr, "f29-retaliator: bad size: %s\n", v.c_str()); return false; }
     }
     else if (a == "--fullscreen") opt.fullscreen = true;
+    else if (a == "--vr") opt.vr = true;
+    else if (a == "--vr-cockpit") {
+      const std::string v = value();
+      if (v == "3d") opt.vr_3d_cockpit = true;
+      else if (v == "hybrid") opt.vr_3d_cockpit = false;
+      else { fprintf(stderr, "f29-retaliator: --vr-cockpit expects 3d or hybrid, got %s\n", v.c_str()); return false; }
+    }
+    else if (a == "--vr-mono") opt.vr_mono = true;
     else if (a == "--save-dir") opt.save_dir = value();
     else if (a == "--no-save") opt.save = false;
     else if (a == "--headless") opt.headless = true;
+    else if (a == "--fast") opt.fast = true;
     else if (a == "--script") opt.script = value();
     else if (a == "--frames") opt.frames = number();
     else if (a == "--wav") opt.wav = value();

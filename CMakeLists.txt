@@ -17,6 +17,22 @@ include(GNUInstallDirs)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
 
+# Head-mounted displays (--vr) through OpenXR, where its loader is installed
+# (desktop Linux: GLX or EGL contexts). Without it --vr only has the simulated
+# headset (F29_VR_SIM) used by tests.
+set(F29_OPENXR_DEFAULT OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+  find_package(OpenXR CONFIG QUIET)
+  if(OpenXR_FOUND)
+    set(F29_OPENXR_DEFAULT ON)
+  endif()
+endif()
+option(F29_OPENXR "Build --vr with OpenXR" ${F29_OPENXR_DEFAULT})
+if(F29_OPENXR)
+  find_package(OpenXR CONFIG REQUIRED)
+endif()
+message(STATUS "OpenXR (--vr): ${F29_OPENXR}")
+
 add_library(amiga STATIC
   src/m68k/cpu.cpp
   src/amiga/blitter.cpp
@@ -36,9 +52,13 @@ add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp s
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp)
+add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
 target_compile_options(f29-retaliator PRIVATE -Wall -Wextra)
 target_link_libraries(f29-retaliator PRIVATE amiga did SDL3::SDL3)
+if(F29_OPENXR)
+  target_compile_definitions(f29-retaliator PRIVATE F29_OPENXR=1)
+  target_link_libraries(f29-retaliator PRIVATE OpenXR::openxr_loader ${CMAKE_DL_LIBS})
+endif()
 install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
@@ -70,6 +90,17 @@ if(BUILD_TESTING)
   target_link_libraries(states_test PRIVATE amiga)
   target_compile_options(states_test PRIVATE -Wall -Wextra)
   add_test(NAME states COMMAND states_test)
+
+  add_executable(vr_view_test tests/vr_view_test.cpp)
+  target_include_directories(vr_view_test PRIVATE src)
+  target_compile_options(vr_view_test PRIVATE -Wall -Wextra)
+  add_test(NAME vr_view COMMAND vr_view_test)
+
+  add_executable(vr_cockpit_test tests/vr_cockpit_test.cpp)
+  target_include_directories(vr_cockpit_test PRIVATE src)
+  target_link_libraries(vr_cockpit_test PRIVATE did)
+  target_compile_options(vr_cockpit_test PRIVATE -Wall -Wextra)
+  add_test(NAME vr_cockpit COMMAND vr_cockpit_test)
 
   find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)

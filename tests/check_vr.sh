@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Integration test of --vr without a headset (uses F29_VR_SIM and offscreen GL).
+# Usage: tests/check_vr.sh DISK [STATE]
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+  echo "usage: $0 DISK [FLIGHT_STATE]" >&2
+  exit 2
+fi
+here=$(cd "$(dirname "$0")" && pwd)
+disk=$(realpath "$1")
+f29=$(realpath "${F29:-$here/../build/f29-retaliator}")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export SDL_VIDEO_DRIVER=offscreen SDL_AUDIODRIVER=dummy
+
+state=${2:-}
+if [ -z "$state" ]; then
+  state="$tmp/flight.state"
+  cat > "$tmp/boot.txt" <<EOF
+1500 key T
++20 key Return
++100 key 1
++300 key 6
++700 save $state
++1 quit
+EOF
+  timeout 120 "$f29" --headless --no-save --script "$tmp/boot.txt" "$disk" > "$tmp/boot.log" 2>&1
+fi
+
+# Baseline headless RAM dump for determinism check.
+cat > "$tmp/ref.txt" <<EOF
+0 load $state
+1 joy dr
+45 ram $tmp/ref.ram
+46 quit
+EOF
+timeout 120 "$f29" --headless --no-save --script "$tmp/ref.txt" "$disk" > "$tmp/ref.log" 2>&1
+
+run_vr() {
+  local name=$1 sim=$2
+  shift 2
+  cat > "$tmp/$name.txt" <<EOF
+0 load $state
+20 view $tmp/$name.ppm
+21 quit
+EOF
+  timeout 120 env F29_VR_SIM="$sim" "$f29" --vr --fast --no-save "$@" --script "$tmp/$name.txt" "$disk" > "$tmp/$name.log" 2>&1
+}
+
+run_vr ahead_mono "0,0,0,90,640,0"
+run_vr ahead_3d   "0,0,0,90,640,64"
+run_vr hybrid     "0,0,0,90,640,64" --vr-cockpit hybrid
+run_vr right_3d   "85,-10,0,90,640,64"
+run_vr up_3d      "0,55,0,90,640,64"
+run_vr down_idle  "0,-40,0,90,640,0"
+
+cat > "$tmp/stick.txt" <<EOF
+0 load $state
+1 joy dr
+45 view $tmp/down_stick.ppm
+45 ram $tmp/vr.ram
+46 quit
+EOF
+timeout 120 env F29_VR_SIM="0,-40,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/stick.txt" "$disk" > "$tmp/stick.log" 2>&1
+
+# VR rendering must not affect guest RAM at all.
+cmp "$tmp/ref.ram" "$tmp/vr.ram"
+
+python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" <<'EOF'
+import sys
+
+def ppm(path):
+    raw = open(path, "rb").read()
+    hdr, body = raw.split(b"\n255\n", 1)
+    w, h = map(int, [l for l in hdr.splitlines() if not l.startswith(b"#")][1].split())
+    return w, h, lambda x, y: (body[(y*w + x)*3], body[(y*w + x)*3 + 1], body[(y*w + x)*3 + 2])
+
+w, h, mono = ppm(sys.argv[1])
+_, _, stereo = ppm(sys.argv[2])
+_, _, hybrid = ppm(sys.argv[3])
+_, _, right = ppm(sys.argv[4])
+_, _, up = ppm(sys.argv[5])
+_, _, idle = ppm(sys.argv[6])
+_, _, stick = ppm(sys.argv[7])
+
+E = 640
+assert (w, h) == (2 * E, E), f"unexpected size {w}x{h}"
+
+# 1. Mono: left and right eyes must be identical.
+mono_diff = sum(mono(x, y) != mono(E + x, y) for y in range(0, E, 4) for x in range(0, E, 4))
+assert mono_diff == 0, f"mono eyes differ in {mono_diff} pixels"
+
+# 2. Collimated HUD symbols (white pixels in central HUD area) must sit at infinity:
+#    identical in left and right eyes even in 64 mm stereo!
+def is_white(c): return c[0] > 220 and c[1] > 220 and c[2] > 220
+hud_pts = [(x, y) for y in range(255, 345) for x in range(220, 420) if is_white(stereo(x, y))]
+assert len(hud_pts) > 100, f"expected HUD symbols, found {len(hud_pts)} white pixels"
+hud_stereo_diff = sum(not is_white(stereo(E + x, y)) for x, y in hud_pts)
+assert hud_stereo_diff == 0, f"HUD symbols shifted between stereo eyes ({hud_stereo_diff}/{len(hud_pts)})"
+
+# 3. 3D cockpit MFDs must have positive left-eye stereo disparity (left eye sees them further right).
+def is_green(c): return c[1] > 80 and c[1] > c[0] * 1.4 and c[1] > c[2] * 1.4
+def disparity(view, box):
+    x0, y0, x1, y1 = box
+    marks = [(x, y) for y in range(y0, y1) for x in range(x0, x1) if is_green(view(x, y))]
+    assert len(marks) > 100, f"too few green instrument pixels in {box}: {len(marks)}"
+    best = max(range(10, 50), key=lambda d: sum(is_green(view(E + x - d, y)) for x, y in marks if 0 <= x - d < E))
+    return best
+
+rwr_disp = disparity(stereo, (420, 405, 495, 470))
+left_mfd_disp = disparity(stereo, (95, 455, 240, 575))
+assert 20 <= rwr_disp <= 45 and 20 <= left_mfd_disp <= 45, f"unexpected disparities: rwr={rwr_disp}, left_mfd={left_mfd_disp}"
+
+# 4. Hybrid mode renders distinct flat panel at 0.7 m and keeps HUD collimated.
+hyb_hud_diff = sum(not is_white(hybrid(E + x, y)) for x, y in hud_pts)
+assert hyb_hud_diff == 0, f"hybrid HUD shifted between stereo eyes ({hyb_hud_diff})"
+hyb_disp = disparity(hybrid, (120, 440, 260, 535))
+assert 20 <= hyb_disp <= 45, f"unexpected hybrid panel disparity {hyb_disp}"
+
+# 5. Head looking up sees open sky overhead; looking right sees sill/horizon.
+sky = up(E // 2, 40)
+assert sky[2] > sky[0] + 40, f"expected blue sky overhead, got {sky}"
+assert right(E // 2, 40)[2] > right(E // 2, 40)[0] + 40, "expected sky looking right"
+
+# 6. Animated stick (red weapon button) moves right when joystick pulls down-right.
+def is_red(c): return c[0] > 140 and c[0] > c[1] * 2 and c[0] > c[2] * 2
+def red_cx(view):
+    xs = [x for y in range(340, 560) for x in range(250, 390) if is_red(view(x, y))]
+    assert len(xs) > 15, f"stick red button not found ({len(xs)} px)"
+    return sum(xs) / len(xs)
+
+cx_idle = red_cx(idle)
+cx_stick = red_cx(stick)
+assert cx_stick > cx_idle + 10, f"stick did not deflect right: idle={cx_idle:.1f}, deflected={cx_stick:.1f}"
+
+print(f"VR checks OK: HUD {len(hud_pts)} px at infinity (0 disparity), RWR disp {rwr_disp}px, "
+      f"left MFD disp {left_mfd_disp}px, hybrid disp {hyb_disp}px, stick button x={cx_idle:.1f}->{cx_stick:.1f}")
+EOF
+echo "PASS: check_vr.sh"

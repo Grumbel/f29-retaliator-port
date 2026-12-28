@@ -137,6 +137,18 @@ void add_lost_angles(const Guest& g, Frame& f) {
     if ((o.node == PLANE || o.node == PLANE_SHADOW) && similar(before, o.rotation)) o.rotation = after;
 }
 
+Controls read_controls(const Guest& g) {
+  Controls c;
+  // $13410: pitch rate -20..20 (negative = cursor up = stick forward / nose down).
+  // $1340E: roll rate -10..10 (positive = right).
+  // $13112: throttle 0..500; $11AE8: afterburner.
+  c.forward = std::clamp(float(-g.s16(0x13410)) / 20.f, -1.f, 1.f);
+  c.right = std::clamp(float(g.s16(0x1340E)) / 10.f, -1.f, 1.f);
+  c.power = std::clamp(float(g.u16(0x13112)) / 500.f, 0.f, 1.f);
+  if (g.u16(0x11AE8)) c.power = 1.15f;
+  return c;
+}
+
 class Recorder {
 public:
   explicit Recorder(const Guest& guest) : g(guest) {}
@@ -213,6 +225,11 @@ Frame record(const Guest& g, double distance, bool exact_angles) {
   Frame& f = r.frame;
   f.viewport = Scene(g).viewport();
   f.view = g.u16(0x11ABE);
+  f.cockpit_dir = g.u16(0x11AC4);
+  f.plane_type = g.u16(0x11A16) ? 1 : 0;
+  f.player_model = g.u32(0x12AC2 + 44);
+  f.player_flags = g.u16(0x12AC2 + 56);
+  f.controls = read_controls(g);
   f.camera = read_position(g, 0x8E04);
   f.matrix = read_matrix(g, 0x8E10);
   r.tree(g.u32(0xA6CE));
@@ -223,7 +240,8 @@ Frame record(const Guest& g, double distance, bool exact_angles) {
 }
 
 Frame interpolate(const Frame& a, const Frame& b, double t) {
-  const bool same = a.view == b.view && a.viewport.max_y == b.viewport.max_y && a.viewport.center_y == b.viewport.center_y;
+  const bool same = a.view == b.view && a.cockpit_dir == b.cockpit_dir &&
+                    a.viewport.max_y == b.viewport.max_y && a.viewport.center_y == b.viewport.center_y;
   Frame f = b;
   if (t >= 1 || !same || distance_between(a.camera, b.camera) > JUMP || !turn(a.matrix, b.matrix, t, f.matrix)) return b;
   auto between = [t](const Vec3& p, const Vec3& q) {
@@ -232,6 +250,7 @@ Frame interpolate(const Frame& a, const Frame& b, double t) {
     return v;
   };
   f.camera = between(a.camera, b.camera);
+  f.controls = mix(a.controls, b.controls, float(t));
   std::unordered_map<uint32_t, const Object*> before;
   for (const Object& o : a.objects) before[o.node] = &o;
   for (Object& o : f.objects) {
@@ -246,6 +265,23 @@ Frame interpolate(const Frame& a, const Frame& b, double t) {
     }
   }
   return f;
+}
+
+Frame for_eye(const Frame& frame, const Matrix& eye_from_seat_cam, const Vec3& eye_pos_seat_m,
+              double units_per_metre) {
+  Frame out = frame;
+  // World -> eye rotation: eye_from_seat_cam * frame.matrix.
+  out.matrix = {};
+  for (size_t r = 0; r < 3; ++r)
+    for (size_t c = 0; c < 3; ++c)
+      for (size_t k = 0; k < 3; ++k) out.matrix[3 * r + c] += eye_from_seat_cam[3 * r + k] * frame.matrix[3 * k + c];
+  // Eye offset in world units: transpose(frame.matrix) * eye_pos_seat_m * units_per_metre.
+  for (size_t c = 0; c < 3; ++c) {
+    double world_off = 0;
+    for (size_t r = 0; r < 3; ++r) world_off += frame.matrix[3 * r + c] * eye_pos_seat_m[r];
+    out.camera[c] = frame.camera[c] + world_off * units_per_metre;
+  }
+  return out;
 }
 
 void draw(const Guest& g, const Frame& f, double distance, Painter& out) {
@@ -268,11 +304,12 @@ void draw(const Guest& g, const Frame& f, double distance, Painter& out) {
 
   struct Item { const Object* object; Position at; double key; };
   std::vector<Item> items;
+  const double th = out.tan_h(), tv = out.tan_v();
   for (const Object& o : f.objects) {
     const Position p = apply(camera, {o.position[0] - f.camera[0], o.position[1] - f.camera[1], o.position[2] - f.camera[2]});
     const double radius = o.kind == Object::Kind::Explosion ? 100 : g.s16(o.model + 20);
     const double x = std::abs(p.x), y = std::abs(p.y), z = std::abs(p.z);
-    if ((p.z < 0 && z > radius) || x - radius > z || y - radius > z) continue;
+    if ((p.z < 0 && z > radius) || x - radius > z * th || y - radius > z * tv) continue;
     items.push_back({&o, p, std::max({x, y, z}) + radius});
   }
   std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.key > b.key; });

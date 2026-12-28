@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Window, sound, input, the port's menu and scripted runs, with SDL3.
+// Window, sound, input, the port's menu, scripted runs, and optional OpenXR VR,
+// with SDL3.
 #pragma once
 
 #include "amiga/machine.hpp"
@@ -15,6 +16,7 @@
 #include "script.hpp"
 #include "settings.hpp"
 #include "slots.hpp"
+#include "vr.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -28,7 +30,8 @@ struct Options {
   std::vector<std::string> disks;
   std::string script, wav, save_dir;
   int scale = 3, cpu_speed = 0;
-  bool fullscreen = false, headless = false, save = true;
+  bool fullscreen = false, headless = false, fast = false, save = true;
+  bool vr = false, vr_3d_cockpit = true, vr_mono = false;
   long frames = -1;
 };
 
@@ -51,14 +54,15 @@ private:
   static constexpr int CPU_SCALE = 4;  // of native 3D scenes without OpenGL
   static constexpr int COUNTS_PER_PIXEL = 4;  // of the game's mouse pointer
 
-  int window_w() const { return opt_.width ? opt_.width : VIEW_W * opt_.scale / 3; }
-  int window_h() const { return opt_.height ? opt_.height : VIEW_H * opt_.scale / 3; }
+  int window_w() const;
+  int window_h() const;
 
   bool open_window();
   // Shown `later` frames after the last one of the machine. True if a picture
   // between two frames would be different.
   bool present(double later = 0);
   bool draw_gl(double later);
+  bool draw_vr(double later, bool& rendered);
   // The logical picture. With the menu closed it is the emulated screen.
   // With the menu open the screen sits at the top and the card uses the rest.
   pilot_card::Frame picture_frame() const;
@@ -119,6 +123,13 @@ private:
 
   SDL_Window* win_ = nullptr;
   std::unique_ptr<GlView> gl_;
+  vr::Session vr_;
+  vr::Session::Options vr_opt_;
+  vr::HeadView vr_head_;
+  bool vr_on_ = false;
+  bool vr_3d_cockpit_ = true;
+  float vr_cockpit_distance_ = 0.7f;
+  bool vr_recentre_held_ = false;
   SDL_Renderer* ren_ = nullptr;  // without OpenGL, else null
   SDL_Texture* tex_ = nullptr;
   SDL_Texture* native_tex_ = nullptr;

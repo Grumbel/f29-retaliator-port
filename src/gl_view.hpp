@@ -1,13 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Draws the picture of the game, native 3D scenes and the menu with OpenGL.
+// Draws the picture of the game, native 3D scenes, the menu, and VR eye views
+// (stereo scene, 3D cockpit, live instrument panel, airframe, collimated HUD)
+// with OpenGL 3.3 Core.
 #pragma once
 
 #include "native_view.hpp"
+#include "vr_cockpit.hpp"
+#include "vr_math.hpp"
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -28,25 +33,58 @@ public:
   // The same, across the whole picture, including the margin around the game.
   void cover(const uint32_t* pixels, int w, int h, bool linear, bool blend);
   void scene(const NativeView& view);
-  // XRGB pixels of the picture, as displayed.
+  // XRGB pixels of the picture, as displayed (canvas or whole window).
   std::vector<uint32_t> read(int& w, int& h) const;
+  std::vector<uint32_t> read_window(int& w, int& h) const;
+  void set_vsync(bool on);
   void end();
+
+  // ---- VR eye rendering (into the currently bound eye framebuffer) ----
+  void vr_begin_eye(int w, int h);
+  void vr_scene_eye(const NativeView& view, const vr::HeadView& head, int eye_index);
+  // Uploads a 2D image into a VR texture slot (0..3); premultiplies alpha when `blend` is true.
+  void vr_set_image(int slot, const uint32_t* argb, int w, int h, bool blend);
+  // Draws a VR texture slot as a 320x200 screen aligned to `vp` at infinity (distance <= 0)
+  // or on a plane `distance` metres ahead of the seat.
+  void vr_screen_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
+                     const did::Viewport& vp, float size, bool blend, float distance = 0.f);
+  // Draws the exterior airframe shell, cockpit tub / 3D panel, animated controls, and live
+  // instrument faces (sampling `slot` when `modelled` is true).
+  void vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
+                      const NativeView& view, float distance, bool modelled);
 
 private:
   struct Functions;
   struct Rect { int x, y, w, h; };
+  struct VrTex { unsigned id = 0; int w = 0, h = 0; };
 
   explicit GlView(SDL_Window* window);
   bool init();
   void resize_scene(int w, int h);
   void upload(const uint32_t* pixels, int w, int h, bool linear);
   void quad(unsigned texture, bool blend, SDL_FRect at, Rect view);
+  void vr_draw_image_tris(int slot, const std::vector<float>& verts, const float* clip, float sx, float sy,
+                          bool blend, float near_z = 0.f);
 
   SDL_Window* window_;
   SDL_GLContext context_ = nullptr;
   std::unique_ptr<Functions> gl_;
   unsigned image_program_ = 0, scene_program_ = 0;
+  unsigned vr_image_program_ = 0, cockpit_program_ = 0;
   unsigned vao_ = 0, scene_vao_ = 0, vertices_ = 0, texture_ = 0;
+  unsigned vr_image_vao_ = 0, vr_image_vbo_ = 0;
+  unsigned cockpit_vao_ = 0, interior_vbo_ = 0, controls_vbo_ = 0, airframe_vbo_ = 0;
+  int interior_count_ = 0, controls_count_ = 0, airframe_count_ = 0;
+  bool interior_modelled_ = false;
+  std::array<float, 3> hybrid_dims_{};
+  did::Controls cached_controls_{};
+  uint32_t cached_airframe_model_ = 0;
+  int cached_plane_type_ = -1;
+  std::array<uint32_t, did::FILLS> cached_airframe_colours_{};
+  std::vector<vr::F29Panel::Vertex> instruments_;
+  std::vector<float> glass_verts_;
+  std::vector<uint8_t> vr_upload_;
+  std::array<VrTex, 4> vr_tex_{};
   int texture_w_ = 0, texture_h_ = 0;
   // The scene has a multisampled buffer that is resolved to a texture.
   unsigned samples_fbo_ = 0, samples_ = 0, scene_fbo_ = 0, scene_texture_ = 0;

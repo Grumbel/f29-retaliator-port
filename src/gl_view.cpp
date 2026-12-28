@@ -34,20 +34,84 @@ void main() {
   colour = texture(image, uv);
   colour.a = max(colour.a, opaque);  // or the desktop would shine through
 })";
+
 constexpr const char* SCENE_VERTEX = R"(#version 330 core
 uniform vec2 size;
+uniform float flip_y;
 layout(location = 0) in vec2 position;
 layout(location = 1) in vec4 rgba;
 flat out vec4 fill;
 void main() {
   fill = rgba;
-  // Upside down, like the images.
-  gl_Position = vec4(position / size * 2.0 - 1.0, 0.0, 1.0);
+  vec2 ndc = position / size * 2.0 - 1.0;
+  gl_Position = vec4(ndc.x, ndc.y * flip_y, 0.0, 1.0);
 })";
 constexpr const char* SCENE_FRAGMENT = R"(#version 330 core
 flat in vec4 fill;
 out vec4 colour;
 void main() { colour = fill; })";
+
+constexpr const char* VR_IMAGE_VERTEX = R"(#version 330 core
+layout(location = 0) in vec3 pos;
+layout(location = 1) in vec2 uv;
+uniform mat3 clip;
+uniform float near_z;
+out vec2 v_uv;
+void main() {
+  v_uv = uv;
+  vec3 c = clip * pos;
+  gl_Position = vec4(c.xy, near_z > 0.0 ? c.z - 2.0 * near_z : 0.0, c.z);
+})";
+constexpr const char* VR_IMAGE_FRAGMENT = R"(#version 330 core
+uniform sampler2D image;
+uniform vec4 tex_info;  // texture size, output pixels per texel
+in vec2 v_uv;
+out vec4 colour;
+void main() {
+  // Keep enlarged pixel art crisp: filter only over the last output pixel between texels.
+  vec2 p = v_uv * tex_info.xy - 0.5;
+  vec2 i = floor(p);
+  vec2 f = clamp((p - i - 0.5) * tex_info.zw + 0.5, 0.0, 1.0);
+  colour = texture(image, (i + f + 0.5) / tex_info.xy);
+})";
+
+constexpr const char* COCKPIT_VERTEX = R"(#version 330 core
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_paint;
+uniform mat3 u_clip;
+uniform mat3 u_m;
+uniform vec3 u_off;
+uniform float u_near;
+out vec3 v_pos;
+out vec3 v_paint;
+void main() {
+  v_pos = a_pos;
+  v_paint = a_paint;
+  vec3 c = u_clip * (u_m * (a_pos + u_off));
+  gl_Position = vec4(c.xy, c.z - 2.0 * u_near, c.z);
+})";
+constexpr const char* COCKPIT_FRAGMENT = R"(#version 330 core
+in vec3 v_pos;
+in vec3 v_paint;
+uniform vec4 u_light;  // seat-space sun direction, w < 0 for unlit exterior/hybrid
+out vec4 colour;
+void main() {
+  vec3 paint = v_paint;
+  if (u_light.w >= 0.0) {
+    vec3 sun = u_light.xyz;
+    float x = v_pos.x / 0.53;
+    float drop = -0.17 - v_pos.y;
+    float side = sun.y - abs(x * sun.y + (drop + 0.06) * sun.x / 0.53);
+    float facing = 0.28 * sun.y - sun.z - 0.36 * x * sun.x;
+    float lit = smoothstep(-0.07, 0.08, side) * smoothstep(0.0, 0.15, sun.y);
+    float panel_l = max(facing, 0.0) * smoothstep(-0.01, 0.04, drop * facing - 0.022 * sun.y);
+    float direct = lit * mix(panel_l, sun.y, smoothstep(-0.015, 0.01, -drop));
+    vec3 light = vec3(0.82, 0.85, 0.91) + vec3(0.55, 0.48, 0.36) * direct;
+    paint *= mix(vec3(1.0), light, u_light.w);
+    paint *= 1.0 - 0.45 * smoothstep(0.24, 0.62, drop);
+  }
+  colour = vec4(paint, 1.0);
+})";
 
 struct SceneVertex {
   float x, y;
@@ -59,6 +123,8 @@ class Triangles final : public did::Painter {
 public:
   Triangles(const did::Viewport& viewport, const std::array<uint32_t, did::FILLS>& colours)
       : Painter(viewport), colours_(colours) {}
+  Triangles(const did::Projection& projection, const std::array<uint32_t, did::FILLS>& colours)
+      : Painter(projection), colours_(colours) {}
 
   void fill(const std::vector<did::Point>& p, int style) override {
     const uint32_t c = colours_[size_t(style)];
@@ -82,8 +148,10 @@ private:
   F(PFNGLCREATESHADERPROC, CreateShader) F(PFNGLSHADERSOURCEPROC, ShaderSource) F(PFNGLCOMPILESHADERPROC, CompileShader) \
   F(PFNGLGETSHADERIVPROC, GetShaderiv) F(PFNGLDELETESHADERPROC, DeleteShader) F(PFNGLCREATEPROGRAMPROC, CreateProgram) \
   F(PFNGLATTACHSHADERPROC, AttachShader) F(PFNGLLINKPROGRAMPROC, LinkProgram) F(PFNGLGETPROGRAMIVPROC, GetProgramiv) \
-  F(PFNGLUSEPROGRAMPROC, UseProgram) F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) F(PFNGLUNIFORM4FPROC, Uniform4f) \
-  F(PFNGLUNIFORM1FPROC, Uniform1f) F(PFNGLUNIFORM2FPROC, Uniform2f) F(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) F(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) \
+  F(PFNGLUSEPROGRAMPROC, UseProgram) F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) \
+  F(PFNGLUNIFORM1IPROC, Uniform1i) F(PFNGLUNIFORM1FPROC, Uniform1f) F(PFNGLUNIFORM2FPROC, Uniform2f) \
+  F(PFNGLUNIFORM3FPROC, Uniform3f) F(PFNGLUNIFORM4FPROC, Uniform4f) F(PFNGLUNIFORMMATRIX3FVPROC, UniformMatrix3fv) \
+  F(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) F(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) \
   F(PFNGLGENBUFFERSPROC, GenBuffers) F(PFNGLBINDBUFFERPROC, BindBuffer) F(PFNGLBUFFERDATAPROC, BufferData) \
   F(PFNGLENABLEVERTEXATTRIBARRAYPROC, EnableVertexAttribArray) F(PFNGLVERTEXATTRIBPOINTERPROC, VertexAttribPointer) \
   F(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) F(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) \
@@ -91,11 +159,14 @@ private:
   F(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, RenderbufferStorageMultisample) \
   F(PFNGLFRAMEBUFFERRENDERBUFFERPROC, FramebufferRenderbuffer) F(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) \
   F(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) \
+  F(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
   F(void(APIENTRYP)(GLenum), Enable) F(void(APIENTRYP)(GLenum), Disable) F(void(APIENTRYP)(GLenum, GLenum), BlendFunc) \
+  F(void(APIENTRYP)(GLboolean), DepthMask) F(void(APIENTRYP)(GLenum), DepthFunc) \
   F(void(APIENTRYP)(GLint, GLint, GLsizei, GLsizei), Viewport) F(void(APIENTRYP)(GLbitfield), Clear) \
   F(void(APIENTRYP)(GLfloat, GLfloat, GLfloat, GLfloat), ClearColor) F(void(APIENTRYP)(GLenum, GLint, GLsizei), DrawArrays) \
   F(void(APIENTRYP)(GLsizei, GLuint*), GenTextures) F(void(APIENTRYP)(GLenum, GLuint), BindTexture) \
-  F(void(APIENTRYP)(GLenum, GLenum, GLint), TexParameteri) F(void(APIENTRYP)(GLenum, GLint*), GetIntegerv) \
+  F(void(APIENTRYP)(GLenum, GLenum, GLint), TexParameteri) F(void(APIENTRYP)(GLenum, GLint), PixelStorei) \
+  F(void(APIENTRYP)(GLenum, GLint*), GetIntegerv) \
   F(void(APIENTRYP)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*), TexImage2D) \
   F(void(APIENTRYP)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*), TexSubImage2D) \
   F(void(APIENTRYP)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*), ReadPixels) \
@@ -157,7 +228,10 @@ bool GlView::init() {
   auto& gl = *gl_;
   image_program_ = gl.program(IMAGE_VERTEX, IMAGE_FRAGMENT);
   scene_program_ = gl.program(SCENE_VERTEX, SCENE_FRAGMENT);
-  if (!image_program_ || !scene_program_) return false;
+  vr_image_program_ = gl.program(VR_IMAGE_VERTEX, VR_IMAGE_FRAGMENT);
+  cockpit_program_ = gl.program(COCKPIT_VERTEX, COCKPIT_FRAGMENT);
+  if (!image_program_ || !scene_program_ || !vr_image_program_ || !cockpit_program_) return false;
+
   gl.GenVertexArrays(1, &vao_);
   gl.GenVertexArrays(1, &scene_vao_);
   gl.GenBuffers(1, &vertices_);
@@ -168,6 +242,22 @@ bool GlView::init() {
   gl.EnableVertexAttribArray(1);
   gl.VertexAttribPointer(1, GL_BGRA, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SceneVertex),
                          reinterpret_cast<const void*>(offsetof(SceneVertex, argb)));
+
+  gl.GenVertexArrays(1, &vr_image_vao_);
+  gl.GenBuffers(1, &vr_image_vbo_);
+  gl.BindVertexArray(vr_image_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, vr_image_vbo_);
+  gl.EnableVertexAttribArray(0);
+  gl.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
+  gl.EnableVertexAttribArray(1);
+  gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float),
+                         reinterpret_cast<const void*>(3 * sizeof(float)));
+
+  gl.GenVertexArrays(1, &cockpit_vao_);
+  gl.GenBuffers(1, &interior_vbo_);
+  gl.GenBuffers(1, &controls_vbo_);
+  gl.GenBuffers(1, &airframe_vbo_);
+
   gl.GenTextures(1, &texture_);
   gl.GenTextures(1, &scene_texture_);
   gl.GenFramebuffers(1, &samples_fbo_);
@@ -175,6 +265,8 @@ bool GlView::init() {
   gl.GenRenderbuffers(1, &samples_);
   return gl.GetError() == GL_NO_ERROR;
 }
+
+void GlView::set_vsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
 
 void GlView::begin(int shape_w, int shape_h, SDL_FRect content) {
   auto& gl = *gl_;
@@ -198,6 +290,7 @@ void GlView::begin(int shape_w, int shape_h, SDL_FRect content) {
   area_.w = std::max(1, area_.w);
   area_.h = std::max(1, area_.h);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.Disable(GL_DEPTH_TEST);
   gl.Viewport(0, 0, w, h);
   gl.ClearColor(0, 0, 0, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
@@ -213,12 +306,14 @@ void GlView::quad(unsigned texture, bool blend, SDL_FRect at, Rect view) {
   gl.Uniform4f(gl.GetUniformLocation(image_program_, "at"), at.x, at.y, at.w, at.h);
   gl.Uniform1f(gl.GetUniformLocation(image_program_, "opaque"), blend ? 0 : 1);
   gl.BindVertexArray(vao_);
+  gl.ActiveTexture(GL_TEXTURE0);
   gl.BindTexture(GL_TEXTURE_2D, texture);
   gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
 void GlView::upload(const uint32_t* pixels, int w, int h, bool linear) {
   auto& gl = *gl_;
+  gl.ActiveTexture(GL_TEXTURE0);
   gl.BindTexture(GL_TEXTURE_2D, texture_);
   if (w != texture_w_ || h != texture_h_) {
     gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
@@ -275,11 +370,13 @@ void GlView::scene(const NativeView& view) {
   resize_scene(area_.w, std::max(1, int(std::ceil(height))));
   gl.BindFramebuffer(GL_FRAMEBUFFER, samples_fbo_);
   gl.Viewport(0, 0, scene_w_, scene_h_);
+  gl.Disable(GL_DEPTH_TEST);
   gl.Enable(GL_BLEND);
   gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(v.max_x + 1), float((v.max_y + 1) * scene_h_ / height));
+  gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), 1.f);
   gl.BindVertexArray(scene_vao_);
   gl.BindBuffer(GL_ARRAY_BUFFER, vertices_);
   gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(triangles.vertices.size() * sizeof(SceneVertex)), triangles.vertices.data(), GL_STREAM_DRAW);
@@ -305,4 +402,295 @@ std::vector<uint32_t> GlView::read(int& w, int& h) const {
   return pixels;
 }
 
+std::vector<uint32_t> GlView::read_window(int& w, int& h) const {
+  auto& gl = *gl_;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  std::vector<uint32_t> pixels(size_t(w) * size_t(h));
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.ReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels.data());
+  for (int y = 0; y < h / 2; ++y)
+    std::swap_ranges(pixels.begin() + std::ptrdiff_t(y) * w, pixels.begin() + std::ptrdiff_t(y + 1) * w,
+                     pixels.begin() + std::ptrdiff_t(h - 1 - y) * w);
+  if (const GLenum error = gl.GetError()) fprintf(stderr, "f29-retaliator: OpenGL error %x\n", error);
+  return pixels;
+}
+
 void GlView::end() { SDL_GL_SwapWindow(window_); }
+
+// ---- VR eye rendering -----------------------------------------------------
+
+void GlView::vr_begin_eye(int w, int h) {
+  auto& gl = *gl_;
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_CULL_FACE);
+  gl.Disable(GL_BLEND);
+  gl.DepthMask(GL_TRUE);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  gl.DepthMask(GL_FALSE);
+}
+
+void GlView::vr_scene_eye(const NativeView& view, const vr::HeadView& head, int eye_index) {
+  auto& gl = *gl_;
+  const vr::EyeView& eye = head.eye[eye_index & 1];
+  if (eye.width <= 0 || eye.height <= 0) return;
+
+  // Seat -> eye rotation in seat axes (left, up, forward): eye.from_head * head.head_from_seat.
+  std::array<float, 9> eye_from_seat_lu{};
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c)
+      for (int k = 0; k < 3; ++k)
+        eye_from_seat_lu[size_t(3 * r + c)] += eye.from_head[size_t(3 * r + k)] * head.head_from_seat[size_t(3 * k + c)];
+  const did::Matrix eye_from_seat_cam = vr::math::seat_to_camera(eye_from_seat_lu);
+
+  // Eye position in seat axes (metres): transpose(head_from_seat) * eye.pos, then convert to F-29 camera axes.
+  double pos_seat_lu[3] = {};
+  for (int r = 0; r < 3; ++r)
+    for (int k = 0; k < 3; ++k)
+      pos_seat_lu[r] += double(head.head_from_seat[size_t(3 * k + r)]) * double(eye.pos[size_t(k)]);
+  const did::Vec3 eye_pos_seat_cam{-pos_seat_lu[0], -pos_seat_lu[1], pos_seat_lu[2]};
+
+  const did::Frame eye_frame = did::for_eye(view.frame(), eye_from_seat_cam, eye_pos_seat_cam);
+  const did::Projection proj =
+      did::Projection::from_frustum(eye.tan_left, eye.tan_right, eye.tan_up, eye.tan_down, eye.width, eye.height);
+  Triangles triangles(proj, view.colours());
+  view.draw_frame(eye_frame, triangles);
+
+  gl.Viewport(0, 0, eye.width, eye.height);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Enable(GL_BLEND);
+  gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  gl.UseProgram(scene_program_);
+  gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(eye.width), float(eye.height));
+  gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), -1.f);
+  gl.BindVertexArray(scene_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, vertices_);
+  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(triangles.vertices.size() * sizeof(SceneVertex)),
+                triangles.vertices.data(), GL_STREAM_DRAW);
+  gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(triangles.vertices.size()));
+  gl.Disable(GL_BLEND);
+}
+
+void GlView::vr_set_image(int slot, const uint32_t* argb, int w, int h, bool blend) {
+  if (slot < 0 || slot >= int(vr_tex_.size()) || !argb || w <= 0 || h <= 0) return;
+  auto& gl = *gl_;
+  VrTex& t = vr_tex_[size_t(slot)];
+  vr_upload_.resize(size_t(w) * size_t(h) * 4);
+  for (size_t i = 0; i < size_t(w) * size_t(h); ++i) {
+    const uint32_t c = argb[i];
+    const uint32_t a = blend ? (c >> 24) : 255u;
+    vr_upload_[i * 4 + 0] = uint8_t(((c >> 16) & 255u) * a / 255u);
+    vr_upload_[i * 4 + 1] = uint8_t(((c >> 8) & 255u) * a / 255u);
+    vr_upload_[i * 4 + 2] = uint8_t((c & 255u) * a / 255u);
+    vr_upload_[i * 4 + 3] = uint8_t(a);
+  }
+  gl.ActiveTexture(GL_TEXTURE0);
+  if (!t.id) gl.GenTextures(1, &t.id);
+  gl.BindTexture(GL_TEXTURE_2D, t.id);
+  gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  if (t.w != w || t.h != h) {
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, vr_upload_.data());
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    t.w = w;
+    t.h = h;
+  } else {
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, vr_upload_.data());
+  }
+}
+
+void GlView::vr_draw_image_tris(int slot, const std::vector<float>& verts, const float* clip, float sx, float sy,
+                                bool blend, float near_z) {
+  auto& gl = *gl_;
+  const VrTex& t = vr_tex_[size_t(slot)];
+  if (!t.id || verts.empty()) return;
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindTexture(GL_TEXTURE_2D, t.id);
+  gl.UseProgram(vr_image_program_);
+  gl.Uniform1i(gl.GetUniformLocation(vr_image_program_, "image"), 0);
+  gl.Uniform1f(gl.GetUniformLocation(vr_image_program_, "near_z"), near_z);
+  gl.Uniform4f(gl.GetUniformLocation(vr_image_program_, "tex_info"), float(t.w), float(t.h), std::max(1.f, sx),
+               std::max(1.f, sy));
+  gl.UniformMatrix3fv(gl.GetUniformLocation(vr_image_program_, "clip"), 1, GL_FALSE, clip);
+  gl.BindVertexArray(vr_image_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, vr_image_vbo_);
+  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(verts.size() * sizeof(float)), verts.data(), GL_STREAM_DRAW);
+  if (blend) {
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  } else {
+    gl.Disable(GL_BLEND);
+  }
+  gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(verts.size() / 5));
+  gl.Disable(GL_BLEND);
+}
+
+void GlView::vr_screen_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
+                           const did::Viewport& vp, float size, bool blend, float distance) {
+  if (slot < 0 || slot >= int(vr_tex_.size()) || !vr_tex_[size_t(slot)].id || eye.width <= 0 || eye.height <= 0)
+    return;
+  // Original 320x200 screen directions in seat axes (x left, y up, z forward),
+  // matching FOCAL = 256 so collimated HUD symbols align with the 3D horizon.
+  const float cx = float(vp.center_x) + 0.5f, cy = float(vp.center_y) + 0.5f;
+  const float xl = size * cx / 256.f, xr = size * (cx - 320.f) / 256.f;
+  const float yt = size * cy / 256.f, yb = size * (cy - 200.f) / 256.f;
+  std::vector<float> q = {xl, yt, 1, 0, 0, xr, yt, 1, 1, 0, xr, yb, 1, 1, 1,
+                          xl, yt, 1, 0, 0, xr, yb, 1, 1, 1, xl, yb, 1, 0, 1};
+  double pe[9];
+  vr::math::eye_projection(eye, pe);
+  float clip[9];
+  const bool near = distance > 0.f;
+  if (near) {
+    for (size_t i = 0; i < 6; ++i) {
+      float* v = &q[i * 5];
+      double h[3];
+      for (int r = 0; r < 3; ++r) {
+        h[r] = -double(eye.pos[size_t(r)]);
+        for (int c = 0; c < 3; ++c)
+          h[r] += double(head_from_seat[size_t(r * 3 + c)]) * double(v[c]) * double(distance);
+      }
+      for (int r = 0; r < 3; ++r) v[r] = float(h[r]);
+    }
+  }
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c) {
+      double v = 0;
+      if (near) v = pe[r * 3 + c];
+      else
+        for (int k = 0; k < 3; ++k) v += pe[r * 3 + k] * double(head_from_seat[size_t(k * 3 + c)]);
+      clip[c * 3 + r] = float(v);
+    }
+  const VrTex& t = vr_tex_[size_t(slot)];
+  const float sx = float(eye.width) / (eye.tan_right - eye.tan_left) * (xl - xr) / float(t.w);
+  const float sy = float(eye.height) / (eye.tan_up - eye.tan_down) * (yt - yb) / float(t.h);
+  gl_->Viewport(0, 0, eye.width, eye.height);
+  vr_draw_image_tris(slot, q, clip, sx, sy, blend);
+}
+
+void GlView::vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
+                            const NativeView& view, float distance, bool modelled) {
+  auto& gl = *gl_;
+  if (slot < 0 || slot >= int(vr_tex_.size()) || !vr_tex_[size_t(slot)].id || eye.width <= 0 || eye.height <= 0)
+    return;
+  const did::Frame& frame = view.frame();
+  const float depth = distance > 0.f ? distance : 0.7f;
+  const float half_w = depth * 160.f / 256.f;
+  const float bottom = -depth * (200.f - (float(frame.viewport.center_y) + 0.5f)) / 256.f;
+  const std::array<float, 3> dims = modelled ? std::array<float, 3>{} : std::array{half_w, bottom, depth};
+
+  using Vertex = vr::Cockpit::Painted;
+  auto upload_mesh = [&](unsigned vbo, const vr::Cockpit& mesh, GLenum usage) {
+    gl.BindBuffer(GL_ARRAY_BUFFER, vbo);
+    gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(mesh.paint.size() * sizeof(Vertex)), mesh.paint.data(), usage);
+    return int(mesh.paint.size());
+  };
+
+  if (!interior_count_ || interior_modelled_ != modelled || hybrid_dims_ != dims) {
+    interior_modelled_ = modelled;
+    hybrid_dims_ = dims;
+    if (modelled) {
+      vr::F29Panel panel;
+      instruments_ = std::move(panel.glass);
+      interior_count_ = upload_mesh(interior_vbo_, panel, GL_STATIC_DRAW);
+    } else {
+      vr::Cockpit tub;
+      tub.build_hybrid_tub(dims[0], dims[1], dims[2]);
+      instruments_.clear();
+      interior_count_ = upload_mesh(interior_vbo_, tub, GL_STATIC_DRAW);
+    }
+  }
+  if (modelled && (!controls_count_ || cached_controls_ != frame.controls)) {
+    cached_controls_ = frame.controls;
+    controls_count_ = upload_mesh(controls_vbo_, vr::moving_controls(frame.controls), GL_STREAM_DRAW);
+  }
+  const auto colours = view.colours();
+  if (frame.player_model &&
+      (frame.player_model != cached_airframe_model_ || frame.plane_type != cached_plane_type_ ||
+       colours != cached_airframe_colours_)) {
+    cached_airframe_model_ = frame.player_model;
+    cached_plane_type_ = frame.plane_type;
+    cached_airframe_colours_ = colours;
+    const vr::Cockpit airframe = vr::build_airframe(view.guest(), frame.player_model, frame.plane_type, colours);
+    airframe_count_ = upload_mesh(airframe_vbo_, airframe, GL_STATIC_DRAW);
+  }
+
+  double pe[9];
+  vr::math::eye_projection(eye, pe);
+  float rotation[9], clip[9], offset[3]{};
+  for (int c = 0; c < 3; ++c)
+    for (int r = 0; r < 3; ++r) {
+      rotation[3 * c + r] = head_from_seat[size_t(3 * r + c)];
+      clip[3 * c + r] = float(pe[3 * r + c]);
+      if (modelled || distance > 0.f) offset[c] -= rotation[3 * c + r] * eye.pos[size_t(r)];
+    }
+
+  // Sun direction in seat space (world sun above & slightly ahead, rotated by frame.matrix).
+  // In F-29 world space Y is down, so sun direction towards the sky is (0.28, -0.88, 0.38).
+  constexpr double sun_world[3] = {0.28, -0.88, 0.38};
+  double sun_cam[3] = {};
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c) sun_cam[r] += frame.matrix[size_t(3 * r + c)] * sun_world[c];
+  // F-29 camera (right, down, forward) -> seat (left, up, forward).
+  const float seat_sun[3] = {float(-sun_cam[0]), float(-sun_cam[1]), float(sun_cam[2])};
+
+  constexpr float near_z = 0.015f;
+  gl.Viewport(0, 0, eye.width, eye.height);
+  gl.UseProgram(cockpit_program_);
+  gl.UniformMatrix3fv(gl.GetUniformLocation(cockpit_program_, "u_m"), 1, GL_FALSE, rotation);
+  gl.Uniform3f(gl.GetUniformLocation(cockpit_program_, "u_off"), offset[0], offset[1], offset[2]);
+  gl.UniformMatrix3fv(gl.GetUniformLocation(cockpit_program_, "u_clip"), 1, GL_FALSE, clip);
+  gl.Uniform1f(gl.GetUniformLocation(cockpit_program_, "u_near"), near_z);
+  gl.DepthMask(GL_TRUE);
+  gl.Enable(GL_DEPTH_TEST);
+  gl.DepthFunc(GL_LESS);
+  gl.BindVertexArray(cockpit_vao_);
+
+  auto draw_vbo = [&](unsigned vbo, int count) {
+    if (count <= 0) return;
+    gl.BindBuffer(GL_ARRAY_BUFFER, vbo);
+    gl.EnableVertexAttribArray(0);
+    gl.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    gl.EnableVertexAttribArray(1);
+    gl.VertexAttribPointer(1, 3, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex),
+                           reinterpret_cast<const void*>(offsetof(Vertex, r)));
+    gl.DrawArrays(GL_TRIANGLES, 0, count);
+  };
+
+  // Pass 1: exterior airframe shell (real SWAPFSW.3D / SWAPATF.3D) in its own depth pass
+  // so the closed fuselage never cuts through the cockpit interior.
+  gl.Uniform4f(gl.GetUniformLocation(cockpit_program_, "u_light"), 0, 0, 0, -1.f);
+  gl.Clear(GL_DEPTH_BUFFER_BIT);
+  draw_vbo(airframe_vbo_, airframe_count_);
+
+  // Pass 2: cockpit interior tub, 3D instrument panel, and moving controls.
+  gl.Clear(GL_DEPTH_BUFFER_BIT);
+  if (modelled)
+    gl.Uniform4f(gl.GetUniformLocation(cockpit_program_, "u_light"), seat_sun[0], seat_sun[1], seat_sun[2], 1.f);
+  else
+    gl.Uniform4f(gl.GetUniformLocation(cockpit_program_, "u_light"), 0, 0, 0, -1.f);
+  draw_vbo(interior_vbo_, interior_count_);
+  if (modelled) draw_vbo(controls_vbo_, controls_count_);
+
+  // Pass 3: live 320x200 instrument faces on the 3D panel.
+  if (modelled && !instruments_.empty()) {
+    glass_verts_.clear();
+    glass_verts_.reserve(instruments_.size() * 5);
+    for (const auto& [p, u, v] : instruments_) {
+      const float x = p.x + offset[0], y = p.y + offset[1], z = p.z + offset[2];
+      for (int r = 0; r < 3; ++r)
+        glass_verts_.push_back(rotation[r] * x + rotation[3 + r] * y + rotation[6 + r] * z);
+      glass_verts_.push_back(u / 320.f);
+      glass_verts_.push_back(v / 200.f);
+    }
+    const float sx = float(eye.width) / (eye.tan_right - eye.tan_left);
+    const float sy = float(eye.height) / (eye.tan_up - eye.tan_down);
+    vr_draw_image_tris(slot, glass_verts_, clip, sx / 210.f, sy / 210.f, false, near_z);
+  }
+
+  gl.DepthMask(GL_FALSE);
+  gl.Disable(GL_DEPTH_TEST);
+}

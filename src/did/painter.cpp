@@ -11,13 +11,12 @@ namespace did {
 
 namespace {
 constexpr double NEAR = 16;
-constexpr double FOCAL = 256;
 constexpr int DOT = GROUND ^ 15;  // the original inverts the ground
 }  // namespace
 
 // The original's whole coordinates are the centers of its pixels.
 Point Painter::project(const Position& p) const {
-  return {view_.center_x + 0.5 + FOCAL * p.x / p.z, view_.center_y + 0.5 + FOCAL * p.y / p.z};
+  return {proj_.cx + proj_.fx * p.x / p.z, proj_.cy + proj_.fy * p.y / p.z};
 }
 
 void Painter::rectangle(double x0, double y0, double x1, double y1, int style) {
@@ -25,18 +24,18 @@ void Painter::rectangle(double x0, double y0, double x1, double y1, int style) {
   fill(points_, style);
 }
 
-void Painter::square(Point c, double size, int style) {
-  rectangle(c.x - size / 2, c.y - size / 2, c.x + size / 2, c.y + size / 2, style);
+void Painter::square(Point c, double size_x, double size_y, int style) {
+  rectangle(c.x - size_x / 2, c.y - size_y / 2, c.x + size_x / 2, c.y + size_y / 2, style);
 }
 
 void Painter::sky(Position down) {
-  const double w = view_.max_x + 1, h = view_.max_y + 1;
+  const double w = proj_.width, h = proj_.height;
   rectangle(0, 0, w, h, SKY);
   // The part of the view where the ray through a pixel goes down.
   const Point corner[4] = {{0, 0}, {w, 0}, {w, h}, {0, h}};
   double depth[4];
   for (int i = 0; i < 4; ++i)
-    depth[i] = down.x * (corner[i].x - 0.5 - view_.center_x) + down.y * (corner[i].y - 0.5 - view_.center_y) + down.z * FOCAL;
+    depth[i] = down.x * (corner[i].x - proj_.cx) / proj_.fx + down.y * (corner[i].y - proj_.cy) / proj_.fy + down.z;
   points_.clear();
   for (int i = 0; i < 4; ++i) {
     const int j = (i + 1) % 4;
@@ -50,7 +49,9 @@ void Painter::sky(Position down) {
 }
 
 void Painter::dot(Position p) {
-  if (p.z >= NEAR) square(project(p), p.z <= 0x400 ? 2 : 1, DOT);
+  if (p.z < NEAR) return;
+  const double s = p.z <= 0x400 ? 2.0 : 1.0;
+  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, DOT);
 }
 
 // The volume spanned with the camera has the sign of the area on the screen,
@@ -86,8 +87,9 @@ void Painter::line(int colour, int ia, int ib) {
   const Point p = project(a), q = project(b);
   const double length = std::hypot(q.x - p.x, q.y - p.y);
   if (length < 1e-6) return;
-  // Half as wide as the original's.
-  const double nx = -(q.y - p.y) / length / 4, ny = (q.x - p.x) / length / 4;
+  // Half as wide as the original's, scaled to the output resolution.
+  const double half_w = 0.25 * std::max(proj_.pixel_x, proj_.pixel_y);
+  const double nx = -(q.y - p.y) / length * half_w, ny = (q.x - p.x) / length * half_w;
   points_ = {{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}};
   fill(points_, colour & 15);
 }
@@ -98,24 +100,28 @@ void Painter::circle(int style, int center, int32_t scale) {
   const Point p = project(c);
   const double r = scale / c.z - 0.5;
   if (r <= 0) return;
+  const double rx = r * proj_.pixel_x, ry = r * proj_.pixel_y;
   constexpr int CORNERS = 48;
   points_.clear();
   for (int i = 0; i < CORNERS; ++i) {
     const double a = 2 * std::numbers::pi * i / CORNERS;
-    points_.push_back({p.x + r * std::cos(a), p.y + r * std::sin(a)});
+    points_.push_back({p.x + rx * std::cos(a), p.y + ry * std::sin(a)});
   }
   fill(points_, style);
 }
 
 void Painter::point(int colour, Position p, bool large) {
-  if (p.z >= NEAR) square(project(p), large ? 2 : 1, colour & 15);
+  if (p.z < NEAR) return;
+  const double s = large ? 2.0 : 1.0;
+  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour & 15);
 }
 
 void Painter::sprite(const Guest& g, const Sprite& s, Position at) {
   if (at.z < NEAR) return;
   const Point p = project(at);
-  const double left = p.x - s.hot_x - 0.5, top = p.y - s.hot_y - 0.5;
-  if (left > max_x() || top > max_y() || left + 16 * s.words < 0 || top + s.height < 0) return;
+  const double sx = proj_.pixel_x, sy = proj_.pixel_y;
+  const double left = p.x - (s.hot_x + 0.5) * sx, top = p.y - (s.hot_y + 0.5) * sy;
+  if (left > proj_.width || top > proj_.height || left + 16 * s.words * sx < 0 || top + s.height * sy < 0) return;
   for (int y = 0; y < s.height; ++y) {
     // Pixels of the same colour next to each other make one rectangle.
     int start = 0, last = -1;
@@ -130,7 +136,7 @@ void Painter::sprite(const Guest& g, const Sprite& s, Position at) {
         }
       }
       if (colour == last) continue;
-      if (last >= 0) rectangle(left + start, top + y, left + x, top + y + 1, last);
+      if (last >= 0) rectangle(left + start * sx, top + y * sy, left + x * sx, top + (y + 1) * sy, last);
       start = x;
       last = colour;
     }

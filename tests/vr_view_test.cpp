@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Unit tests for VR head/eye geometry and camera space conversion (vr_math.hpp).
+#include "vr_math.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+
+using namespace vr;
+using vr::math::Mat;
+
+static int failures = 0;
+static void check(bool ok, const char* what) {
+  if (!ok) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++failures;
+  }
+}
+static bool near(double a, double b, double eps = 1e-5) { return std::fabs(a - b) < eps; }
+
+static void to_head(const HeadView& h, const double v[3], double out[3]) {
+  for (int r = 0; r < 3; ++r)
+    out[r] = double(h.head_from_seat[size_t(r * 3)]) * v[0] +
+             double(h.head_from_seat[size_t(r * 3 + 1)]) * v[1] +
+             double(h.head_from_seat[size_t(r * 3 + 2)]) * v[2];
+}
+
+int main() {
+  constexpr double deg = std::numbers::pi / 180.0;
+  constexpr double half = 45.0 * deg;
+  const double fov[2][4] = {{-half, half, half, -half}, {-half, half, half, -half}};
+  const int size[2][2] = {{1000, 1000}, {1000, 1000}};
+  const double ahead[3] = {0, 0, 1};
+  double v[3];
+
+  {  // Straight head.
+    const Mat pose[2] = {math::from_angles(0, 0, 0), math::from_angles(0, 0, 0)};
+    const HeadView h = math::head_view(pose, fov, size, 0);
+    to_head(h, ahead, v);
+    check(near(v[0], 0) && near(v[1], 0) && near(v[2], 1), "straight head keeps view direction");
+    check(h.tan_h > 1.0f && h.tan_h < 1.1f && h.tan_v > 1.0f && h.tan_v < 1.1f, "90-degree frustum");
+    check(near(h.eye[0].tan_left, -1) && near(h.eye[0].tan_up, 1) && h.eye[0].width == 1000, "eye fov copied");
+  }
+  {  // Head turned 90 degrees right: seat forward is to head's left (+x in seat, -x in F-29 camera).
+    const Mat p = math::from_angles(90 * deg, 0, 0);
+    const Mat pose[2] = {p, p};
+    const HeadView h = math::head_view(pose, fov, size, 0);
+    to_head(h, ahead, v);
+    check(near(v[0], 1) && near(v[1], 0) && near(v[2], 0), "turned right: forward is left");
+    const auto cam = math::seat_to_camera(h.head_from_seat);
+    check(near(cam[2], -1) && near(cam[5], 0) && near(cam[8], 0), "F-29 camera conversion for right turn");
+    // Recentring puts forward straight ahead again.
+    const HeadView c = math::head_view(pose, fov, size, math::yaw_of(p));
+    to_head(c, ahead, v);
+    check(near(v[0], 0) && near(v[1], 0) && near(v[2], 1), "recentred");
+  }
+  {  // Head pitched 30 degrees up: forward is below head forward (+y in F-29 camera).
+    const Mat p = math::from_angles(0, 30 * deg, 0);
+    const Mat pose[2] = {p, p};
+    const HeadView h = math::head_view(pose, fov, size, 0);
+    to_head(h, ahead, v);
+    check(near(v[0], 0) && near(v[1], -0.5) && near(v[2], std::cos(30 * deg)), "looking up");
+    const auto cam = math::seat_to_camera(h.head_from_seat);
+    check(near(cam[5], 0.5) && near(cam[8], std::cos(30 * deg)), "F-29 camera conversion for pitch up");
+  }
+  {  // Head rolled 90 degrees clockwise: up is to head's left, down is to head's right.
+    const Mat p = math::from_angles(0, 0, 90 * deg);
+    const Mat pose[2] = {p, p};
+    const HeadView h = math::head_view(pose, fov, size, 0);
+    const double up[3] = {0, 1, 0};
+    to_head(h, up, v);
+    check(near(v[0], 1) && near(v[1], 0) && near(v[2], 0), "rolled clockwise");
+    const auto cam = math::seat_to_camera(h.head_from_seat);
+    check(near(cam[1], 1) && near(cam[4], 0), "F-29 camera conversion for roll");
+  }
+  {  // Canted eyes.
+    const Mat pose[2] = {math::from_angles(-5 * deg, 0, 0), math::from_angles(5 * deg, 0, 0)};
+    const HeadView h = math::head_view(pose, fov, size, 0);
+    to_head(h, ahead, v);
+    check(near(v[0], 0) && near(v[2], 1), "head midway between canted eyes");
+    check(h.tan_h > float(std::tan(50 * deg)) && h.tan_h < float(std::tan(50 * deg) * 1.1), "canted frustum");
+  }
+  {  // Eye positions in head axes.
+    const Mat p = math::from_angles(90 * deg, 0, 0);
+    const Mat pose[2] = {p, p};
+    const double pos[2][3] = {{0, 0.1, -0.032}, {0, 0.1, 0.032}};
+    const HeadView h = math::head_view(pose, fov, size, 0, pos);
+    check(near(h.eye[0].pos[0], 0.032) && near(h.eye[0].pos[1], 0.1) && near(h.eye[0].pos[2], 0), "left eye pos");
+    check(near(h.eye[1].pos[0], -0.032) && near(h.eye[1].pos[2], 0), "right eye pos");
+  }
+  {  // Quaternion yaw.
+    const double s = std::sqrt(0.5);
+    const Mat q = math::from_quat(0, s, 0, s);
+    check(near(math::yaw_of(q), 90 * deg), "quaternion yaw");
+  }
+  return failures ? 1 : 0;
+}
