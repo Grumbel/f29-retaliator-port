@@ -192,7 +192,7 @@ private:
   F(decltype(&::glTexParameteri), TexParameteri) F(decltype(&::glPixelStorei), PixelStorei) \
   F(decltype(&::glGetIntegerv), GetIntegerv) F(decltype(&::glTexImage2D), TexImage2D) \
   F(decltype(&::glTexSubImage2D), TexSubImage2D) F(decltype(&::glReadPixels), ReadPixels) \
-  F(decltype(&::glGetError), GetError)
+  F(decltype(&::glGenerateMipmap), GenerateMipmap) F(decltype(&::glGetError), GetError)
 #else
 #define GL_FUNCTIONS(F) \
   F(PFNGLCREATESHADERPROC, CreateShader) F(PFNGLSHADERSOURCEPROC, ShaderSource) F(PFNGLCOMPILESHADERPROC, CompileShader) \
@@ -222,7 +222,7 @@ private:
   F(void(APIENTRYP)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*), TexImage2D) \
   F(void(APIENTRYP)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*), TexSubImage2D) \
   F(void(APIENTRYP)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*), ReadPixels) \
-  F(GLenum(APIENTRYP)(), GetError)
+  F(PFNGLGENERATEMIPMAPPROC, GenerateMipmap) F(GLenum(APIENTRYP)(), GetError)
 #endif
 
 struct GlView::Functions {
@@ -328,11 +328,13 @@ bool GlView::init() {
   gl.GenBuffers(1, &controls_vbo_);
   gl.GenBuffers(1, &airframe_vbo_);
 
-  gl.GenTextures(1, &texture_);
+  gl.GenTextures(1, &texture_.id);
+  gl.GenTextures(1, &cover_.id);
   gl.GenTextures(1, &scene_texture_);
   gl.GenFramebuffers(1, &samples_fbo_);
   gl.GenFramebuffers(1, &scene_fbo_);
   gl.GenRenderbuffers(1, &samples_);
+  gl.GenRenderbuffers(1, &depth_);
   return gl.GetError() == GL_NO_ERROR;
 }
 
@@ -381,10 +383,10 @@ void GlView::quad(unsigned texture, bool blend, SDL_FRect at, Rect view) {
   gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void GlView::upload(const uint32_t* pixels, int w, int h, bool linear) {
+void GlView::upload(VrTex& to, const uint32_t* pixels, int w, int h, bool linear) {
   auto& gl = *gl_;
   gl.ActiveTexture(GL_TEXTURE0);
-  gl.BindTexture(GL_TEXTURE_2D, texture_);
+  gl.BindTexture(GL_TEXTURE_2D, to.id);
 #ifdef F29_GLES
   const size_t count = size_t(w) * size_t(h);
   upload_buf_.resize(count * 4);
@@ -401,12 +403,12 @@ void GlView::upload(const uint32_t* pixels, int w, int h, bool linear) {
   const GLenum format = GL_BGRA, type = GL_UNSIGNED_INT_8_8_8_8_REV;
   const void* data = pixels;
 #endif
-  if (w != texture_w_ || h != texture_h_) {
+  if (w != to.w || h != to.h) {
     gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, format, type, data);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    texture_w_ = w;
-    texture_h_ = h;
+    to.w = w;
+    to.h = h;
   } else {
     gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, format, type, data);
   }
@@ -415,13 +417,13 @@ void GlView::upload(const uint32_t* pixels, int w, int h, bool linear) {
 }
 
 void GlView::image(const uint32_t* pixels, int w, int h, bool linear, bool blend, SDL_FRect at) {
-  upload(pixels, w, h, linear);
-  quad(texture_, blend, at, area_);
+  upload(texture_, pixels, w, h, linear);
+  quad(texture_.id, blend, at, area_);
 }
 
-void GlView::cover(const uint32_t* pixels, int w, int h, bool linear, bool blend) {
-  upload(pixels, w, h, linear);
-  quad(texture_, blend, {0, 0, 1, 1}, canvas_);
+void GlView::cover(const uint32_t* pixels, int w, int h) {
+  if (pixels) upload(cover_, pixels, w, h, true);
+  quad(cover_.id, true, {0, 0, 1, 1}, canvas_);
 }
 
 void GlView::resize_scene(int w, int h) {
@@ -435,6 +437,9 @@ void GlView::resize_scene(int w, int h) {
   gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, std::min(SAMPLES, int(most)), GL_RGBA8, w, h);
   gl.BindFramebuffer(GL_FRAMEBUFFER, samples_fbo_);
   gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, samples_);
+  gl.BindRenderbuffer(GL_RENDERBUFFER, depth_);
+  gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, std::min(SAMPLES, int(most)), GL_DEPTH_COMPONENT24, w, h);
+  gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth_);
   gl.BindTexture(GL_TEXTURE_2D, scene_texture_);
   gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -472,6 +477,25 @@ void GlView::scene(const NativeView& view) {
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_fbo_);
   gl.BlitFramebuffer(0, 0, scene_w_, scene_h_, 0, 0, scene_w_, scene_h_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   quad(scene_texture_, false, {0, 0, 1, float(scene_h_) / float(area_.h)}, area_);
+}
+
+void GlView::cockpit(const NativeView& view, const vr::HeadView& head) {
+  auto& gl = *gl_;
+  const vr::EyeView& eye = head.eye[0];
+  vr_set_image(0, view.panel_overlay().data(), 320, amiga::FB_H, Alpha::Straight);
+  vr_set_image(1, view.hud().data(), 320, amiga::FB_H, Alpha::Straight);
+  resize_scene(eye.width, eye.height);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, samples_fbo_);
+  vr_begin_eye(eye.width, eye.height);
+  vr_scene_eye(view, head, 0);
+  vr_cockpit_eye(0, eye, head.head_from_seat, view, 0, true);
+  vr_screen_eye(1, eye, head.head_from_seat, view.viewport(), 1.f, true);
+  gl.DepthMask(GL_TRUE);
+
+  gl.BindFramebuffer(GL_READ_FRAMEBUFFER, samples_fbo_);
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_fbo_);
+  gl.BlitFramebuffer(0, 0, scene_w_, scene_h_, 0, 0, scene_w_, scene_h_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  quad(scene_texture_, false, {0, 1, 1, -1}, area_);  // its first row is the lowest
 }
 
 std::vector<uint32_t> GlView::read(int& w, int& h) const {
@@ -575,17 +599,18 @@ void GlView::vr_scene_eye(const NativeView& view, const vr::HeadView& head, int 
   gl.Disable(GL_BLEND);
 }
 
-void GlView::vr_set_image(int slot, const uint32_t* argb, int w, int h, bool blend) {
+void GlView::vr_set_image(int slot, const uint32_t* argb, int w, int h, Alpha alpha) {
   if (slot < 0 || slot >= int(vr_tex_.size()) || !argb || w <= 0 || h <= 0) return;
   auto& gl = *gl_;
   VrTex& t = vr_tex_[size_t(slot)];
   vr_upload_.resize(size_t(w) * size_t(h) * 4);
   for (size_t i = 0; i < size_t(w) * size_t(h); ++i) {
     const uint32_t c = argb[i];
-    const uint32_t a = blend ? (c >> 24) : 255u;
-    vr_upload_[i * 4 + 0] = uint8_t(((c >> 16) & 255u) * a / 255u);
-    vr_upload_[i * 4 + 1] = uint8_t(((c >> 8) & 255u) * a / 255u);
-    vr_upload_[i * 4 + 2] = uint8_t((c & 255u) * a / 255u);
+    const uint32_t a = alpha == Alpha::None ? 255u : c >> 24;
+    const uint32_t k = alpha == Alpha::Straight ? a : 255u;
+    vr_upload_[i * 4 + 0] = uint8_t(((c >> 16) & 255u) * k / 255u);
+    vr_upload_[i * 4 + 1] = uint8_t(((c >> 8) & 255u) * k / 255u);
+    vr_upload_[i * 4 + 2] = uint8_t((c & 255u) * k / 255u);
     vr_upload_[i * 4 + 3] = uint8_t(a);
   }
   gl.ActiveTexture(GL_TEXTURE0);
@@ -596,13 +621,15 @@ void GlView::vr_set_image(int slot, const uint32_t* argb, int w, int h, bool ble
     gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, vr_upload_.data());
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                     alpha == Alpha::Panel ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     t.w = w;
     t.h = h;
   } else {
     gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, vr_upload_.data());
   }
+  if (alpha == Alpha::Panel) gl.GenerateMipmap(GL_TEXTURE_2D);
 }
 
 void GlView::vr_draw_image_tris(int slot, const std::vector<float>& verts, const float* clip, float sx, float sy,
@@ -671,6 +698,28 @@ void GlView::vr_screen_eye(int slot, const vr::EyeView& eye, const std::array<fl
   const float sy = float(eye.height) / (eye.tan_up - eye.tan_down) * (yt - yb) / float(t.h);
   gl_->Viewport(0, 0, eye.width, eye.height);
   vr_draw_image_tris(slot, q, clip, sx, sy, blend);
+}
+
+void GlView::vr_panel_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
+                          const vr::Quad& at) {
+  if (slot < 0 || slot >= int(vr_tex_.size()) || eye.width <= 0 || eye.height <= 0) return;
+  std::vector<float> verts;
+  for (size_t i : {0, 1, 2, 0, 2, 3}) {
+    for (size_t r = 0; r < 3; ++r) {
+      float v = -eye.pos[r];
+      for (size_t c = 0; c < 3; ++c) v += head_from_seat[r * 3 + c] * at[i][c];
+      verts.push_back(v);
+    }
+    verts.push_back(i == 1 || i == 2 ? 1.f : 0.f);
+    verts.push_back(i >= 2 ? 1.f : 0.f);
+  }
+  double pe[9];
+  vr::math::eye_projection(eye, pe);
+  float clip[9];
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c) clip[c * 3 + r] = float(pe[r * 3 + c]);
+  gl_->Viewport(0, 0, eye.width, eye.height);
+  vr_draw_image_tris(slot, verts, clip, 1, 1, true);
 }
 
 void GlView::vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,

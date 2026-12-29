@@ -17,7 +17,14 @@ f29-retaliator --vr --vr-mono DISK
 Press **Ctrl+R** (or **F12 → Recentre VR view**) to set your current head
 position and heading as straight ahead. The **F12** menu lets you switch
 between the **3D** and **hybrid** cockpit, adjust the hybrid panel distance
-(0.5–1.5 m or infinity), and override eye separation.
+(0.5–1.5 m or infinity), and override eye separation. The menu floats in front of
+the HUD, with the flight and systems controls on panels to its left and right and
+the short brief below like a kneeboard, all turned to the pilot; the displays stay
+in view.
+
+The 3D cockpit also works without a headset: **F12 → 3D scenes: high resolution →
+Cockpit: 3D**. Hold the right mouse button (or the left trigger, with the right
+stick) to look around.
 
 ## Requirements
 
@@ -66,6 +73,11 @@ between the **3D** and **hybrid** cockpit, adjust the hybrid panel distance
   * The hybrid cockpit does not fill the opening: a lid closes the rest, and it is
     drawn over the airframe.
 
+* **On a monitor:** `GlView::cockpit` draws the same scene, cockpit and HUD as one
+  eye of `vr::monitor_view`, whose picture reaches further down than up, as in the
+  game, so that the displays are in view.
+* **Menu:** `vr::facing_quad` places its panels (`Frontend::draw_vr_menu`).
+
 ## Testing without a headset
 
 * `ctest --test-dir build`: `vr_view` checks OpenXR/seat/F-29 camera math;
@@ -76,5 +88,5 @@ between the **3D** and **hybrid** cockpit, adjust the hybrid panel distance
   `F29_VR_SIM="yaw,pitch,roll[,fov[,size[,ipd_mm[,right,up,forward]]]]"`
   (the last three move the head, in metres)
   with `SDL_VIDEO_DRIVER=offscreen` to verify mono/stereo rendering, collimated
-  HUD zero-disparity, 3D/hybrid panel stereo disparity, stick deflection, gear and brake lamps, and
+  HUD zero-disparity, 3D/hybrid panel stereo disparity, stick deflection, gear and brake lamps, the menu's panels, the 3D cockpit on a monitor, and
   RAM equivalence with headless emulation.

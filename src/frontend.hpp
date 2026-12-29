@@ -68,8 +68,14 @@ private:
   // The logical picture. With the menu closed it is the emulated screen.
   // With the menu open the screen sits at the top and the card uses the rest.
   pilot_card::Frame picture_frame() const;
-  void draw_help(const pilot_card::Frame& frame);
-  bool upload_help(const pilot_card::Frame& frame);
+  // Pixels per unit of it, at most as many as are worth drawing.
+  float picture_scale(const pilot_card::Frame& frame) const;
+  // The card around the picture. False if it is the same as the last time.
+  bool draw_help(const pilot_card::Frame& frame);
+  bool upload(SDL_Texture*& texture, const ui::Canvas& canvas);
+  pilot_card::Pad prompts() const;
+  void draw_vr_menu(const vr::EyeView& eye);
+  void upload_vr_menu();
   SDL_Texture* update_native();
   double play(const int16_t* audio, size_t n);
   void show_until_next(double length);
@@ -79,6 +85,7 @@ private:
   void toggle_fullscreen();
   void toggle_menu();
   void open_menu();
+  MenuPage main_page();
   void open_controls();
   void menu_command(Menu::Key key);
   void open_slots(bool saving);
@@ -93,6 +100,9 @@ private:
   void poll_events();
   void key_event(const SDL_KeyboardEvent& e);
   void mouse_event(const SDL_MouseButtonEvent& e);
+  // The 3D cockpit is on the monitor, so one can look around.
+  bool cockpit_on() const { return cockpit_shown_ && !menu_.open(); }
+  bool update_look();  // true while the head moves
   void move_mouse(float dx, float dy);
   void send_mouse();
   void pad_event(const SDL_Event& e);
@@ -137,8 +147,18 @@ private:
   SDL_Texture* native_tex_ = nullptr;
   SDL_Texture* menu_tex_ = nullptr;
   SDL_Texture* help_tex_ = nullptr;
-  int help_w_ = 0, help_h_ = 0;
-  std::vector<uint32_t> help_px_;
+  ui::Canvas help_;
+  struct HelpKey {
+    pilot_card::Frame frame;
+    pilot_card::Pad pad;
+    float scale = 0;  // 0: not drawn yet
+    bool operator==(const HelpKey&) const = default;
+  } help_key_, vr_help_key_;
+  // Looking around in the 3D cockpit, degrees to the right and up. It goes back
+  // to ahead when the button is let go.
+  float look_[2] = {}, look_stick_[2] = {};
+  bool cockpit_shown_ = false, look_mouse_ = false, look_pad_ = false, look_fixed_ = false;
+  Uint64 look_at_ = 0;  // ns, of the last update
   SDL_AudioStream* audio_ = nullptr;
   SDL_Gamepad* pad_ = nullptr;
   int pad_dir_ = 0;

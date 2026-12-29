@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Integration test of --vr without a headset (uses F29_VR_SIM and offscreen GL).
+# Integration test of --vr without a headset (uses F29_VR_SIM and offscreen GL), and of
+# the 3D cockpit on a monitor.
 # Usage: tests/check_vr.sh DISK [STATE]
 set -euo pipefail
 
@@ -15,7 +16,7 @@ disk=$(realpath "$1")
 f29=$(realpath "${F29:-$here/../build/f29-retaliator}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export SDL_VIDEO_DRIVER=offscreen SDL_AUDIODRIVER=dummy
+export SDL_VIDEO_DRIVER=offscreen SDL_AUDIODRIVER=dummy XDG_CONFIG_HOME="$tmp/config"
 
 state=${2:-}
 if [ -z "$state" ]; then
@@ -38,7 +39,8 @@ cat > "$tmp/ref.txt" <<EOF
 45 ram $tmp/ref.ram
 46 quit
 EOF
-timeout 120 "$f29" --headless --no-save --script "$tmp/ref.txt" "$disk" > "$tmp/ref.log" 2>&1
+pids=()  # the runs do not depend on each other
+timeout 120 "$f29" --headless --no-save --script "$tmp/ref.txt" "$disk" > "$tmp/ref.log" 2>&1 & pids+=($!)
 
 run_vr() {
   local name=$1 sim=$2
@@ -51,12 +53,12 @@ EOF
   timeout 120 env F29_VR_SIM="$sim" "$f29" --vr --fast --no-save "$@" --script "$tmp/$name.txt" "$disk" > "$tmp/$name.log" 2>&1
 }
 
-run_vr ahead_mono "0,0,0,90,640,0"
-run_vr ahead_3d   "0,0,0,90,640,64"
-run_vr hybrid     "0,0,0,90,640,64" --vr-cockpit hybrid
-run_vr right_3d   "85,-10,0,90,640,64"
-run_vr up_3d      "0,55,0,90,640,64"
-run_vr down_idle  "0,-40,0,90,640,0"
+run_vr ahead_mono "0,0,0,90,640,0" & pids+=($!)
+run_vr ahead_3d   "0,0,0,90,640,64" & pids+=($!)
+run_vr hybrid     "0,0,0,90,640,64" --vr-cockpit hybrid & pids+=($!)
+run_vr right_3d   "85,-10,0,90,640,64" & pids+=($!)
+run_vr up_3d      "0,55,0,90,640,64" & pids+=($!)
+run_vr down_idle  "0,-40,0,90,640,0" & pids+=($!)
 
 cat > "$tmp/stick.txt" <<EOF
 0 load $state
@@ -65,7 +67,7 @@ cat > "$tmp/stick.txt" <<EOF
 45 ram $tmp/vr.ram
 46 quit
 EOF
-timeout 120 env F29_VR_SIM="0,-40,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/stick.txt" "$disk" > "$tmp/stick.log" 2>&1
+timeout 120 env F29_VR_SIM="0,-40,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/stick.txt" "$disk" > "$tmp/stick.log" 2>&1 & pids+=($!)
 
 cat > "$tmp/lamps.txt" <<EOF
 0 load $state
@@ -74,12 +76,35 @@ cat > "$tmp/lamps.txt" <<EOF
 +60 view $tmp/lamps.ppm
 +1 quit
 EOF
-timeout 120 env F29_VR_SIM="0,0,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/lamps.txt" "$disk" > "$tmp/lamps.log" 2>&1
+timeout 120 env F29_VR_SIM="0,0,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/lamps.txt" "$disk" > "$tmp/lamps.log" 2>&1 & pids+=($!)
+
+cat > "$tmp/menu.txt" <<EOF
+0 load $state
+20 menu toggle
+20 view $tmp/menu.ppm
+20 quit
+EOF
+timeout 120 env F29_VR_SIM="0,-20,0,110,640,64" "$f29" --vr --fast --no-save --script "$tmp/menu.txt" "$disk" > "$tmp/menu.log" 2>&1 & pids+=($!)
+
+cat > "$tmp/monitor.txt" <<EOF
+0 load $state
+0 set native 1
+0 set cockpit 1
+1 joy dr
+20 view $tmp/monitor.ppm
+20 look 0 -40
+20 view $tmp/monitor_down.ppm
+45 ram $tmp/monitor.ram
+46 quit
+EOF
+timeout 120 "$f29" --fast --no-save --size 1024x600 --script "$tmp/monitor.txt" "$disk" > "$tmp/monitor.log" 2>&1 & pids+=($!)
+for pid in "${pids[@]}"; do wait "$pid" || { tail -n 3 "$tmp"/*.log >&2; exit 1; }; done
 
 # VR rendering must not affect guest RAM at all.
 cmp "$tmp/ref.ram" "$tmp/vr.ram"
+cmp "$tmp/ref.ram" "$tmp/monitor.ram"
 
-python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" <<'EOF'
+python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" "$tmp/menu.ppm" "$tmp/monitor.ppm" "$tmp/monitor_down.ppm" <<'EOF'
 import sys
 
 def ppm(path):
@@ -150,6 +175,23 @@ assert cx_stick > cx_idle + 10, f"stick did not deflect right: idle={cx_idle:.1f
 # 7. GEAR and BRKS light up on the left of the panel, beside the left MFD.
 def lit(view): return sum(max(view(x, y)) > 90 for y in range(475, 575) for x in range(5, 72))
 assert lit(lamps) > lit(mono) + 150, f"no gear and brake lamps: {lit(mono)} -> {lit(lamps)} px"
+
+# 8. The menu is ahead, its columns are beside it, and the displays below stay in view.
+_, _, menu = ppm(sys.argv[9])
+def bar(c): return 160 < c[0] < 200 and c[1] < 45 and c[2] < 35  # a title bar
+for name, x0, x1 in (("flight", 0, 200), ("menu", 220, 420), ("systems", 440, 640)):
+    n = sum(bar(menu(x, y)) for y in range(60, 300, 2) for x in range(x0, x1, 2))
+    assert n > 150, f"no {name} panel ({n} px)"
+assert sum(is_green(menu(x, y)) for y in range(300, 380) for x in range(380, 480)) > 100, "the menu hides the radar"
+
+# 9. On a monitor: HUD and displays ahead, the stick when looking down.
+w, h, monitor = ppm(sys.argv[10])
+_, _, down = ppm(sys.argv[11])
+assert (w, h) == (1024, 600), f"unexpected monitor size {w}x{h}"
+assert sum(is_white(monitor(x, y)) for y in range(60, 270) for x in range(380, 645)) > 300, "no HUD on the monitor"
+assert sum(is_green(monitor(x, y)) for y in range(400, 580) for x in range(670, 900)) > 500, "no radar on the monitor"
+def reds(view): return sum(is_red(view(x, y)) for y in range(100, 600, 2) for x in range(400, 620, 2))
+assert reds(down) > 20, "no stick when looking down on the monitor"
 
 print(f"VR checks OK: HUD {len(hud_pts)} px at infinity (0 disparity), RWR disp {rwr_disp}px, "
       f"left MFD disp {left_mfd_disp}px, hybrid disp {hyb_disp}px, stick button x={cx_idle:.1f}->{cx_stick:.1f}")

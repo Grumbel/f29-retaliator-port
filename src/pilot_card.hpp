@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// How to fly, drawn in the room around a rectangle. The window leaves that
-// room on the left, the right and the bottom of the emulated picture. Face
-// symbols follow the connected pad: SDL's button label (A/B/X/Y or
-// Cross/Circle/Square/Triangle) and the pad family for the shoulders.
+// How to fly: two columns with the controls and a brief. A window has them in the
+// room on the left, the right and the bottom of the emulated picture; in VR they
+// are panels of their own. Face symbols follow the connected pad: SDL's button
+// label (A/B/X/Y or Cross/Circle/Square/Triangle) and the pad family for the
+// shoulders.
 #pragma once
 
-#include "font6x12.hpp"
+#include "ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstdint>
+#include <initializer_list>
 #include <string_view>
 
 namespace pilot_card {
@@ -21,72 +23,18 @@ struct Pad {
   enum class Face { A, B, X, Y, Cross, Circle, Square, Triangle };
   Family family = Family::Xbox;
   Face south = Face::A, east = Face::B, west = Face::X, north = Face::Y;
+  bool look = false;  // one can look around in the 3D cockpit
+  bool operator==(const Pad&) const = default;
 };
 
-struct Rect { int x = 0, y = 0, w = 0, h = 0; };
+struct Rect {
+  int x = 0, y = 0, w = 0, h = 0;
+  bool operator==(const Rect&) const = default;
+};
 
 namespace {
 
-// The menu draws this same 6x12 font at its native size, on a 16px line.
-constexpr int SCALE = 1;
-constexpr int LINE = 16;
-constexpr uint32_t INK = 0xFFE4ECF8, GOLD = 0xFFFFE070, DIM = 0xFF8AA0B8, WHITE = 0xFFFFFFFF;
-constexpr uint32_t BLACK = 0xFF101418;
-
-constexpr uint32_t premul(uint32_t argb) {
-  const uint32_t a = argb >> 24;
-  if (a == 255) return argb;
-  if (a == 0) return 0;
-  return (a << 24) | (((argb >> 16 & 0xFF) * a / 255) << 16) | (((argb >> 8 & 0xFF) * a / 255) << 8) |
-         ((argb & 0xFF) * a / 255);
-}
-
-struct Canvas {
-  uint32_t* px;
-  int w, h;
-  int c0 = 0, r0 = 0, c1 = 0, r1 = 0;
-
-  void put(int x, int y, uint32_t color) {
-    if (x < c0 || y < r0 || x >= c1 || y >= r1) return;
-    px[size_t(y * w + x)] = color;
-  }
-  void fill(int x, int y, int rw, int rh, uint32_t color) {
-    for (int j = y; j < y + rh; ++j)
-      for (int i = x; i < x + rw; ++i) put(i, j, color);
-  }
-  void block(int x, int y, int scale, uint32_t color) {
-    for (int j = 0; j < scale; ++j)
-      for (int i = 0; i < scale; ++i) put(x + i, y + j, color);
-  }
-};
-
-void text_at(Canvas& d, int x, int y, std::string_view s, uint32_t color, int scale) {
-  for (char ch : s) {
-    const int g = ch >= 32 && ch < 127 ? ch - 32 : '?' - 32;
-    for (int j = 0; j < font6x12::H; ++j)
-      for (int i = 0; i < font6x12::W; ++i)
-        if (font6x12::glyphs[g * 12 + j] >> (5 - i) & 1)
-          d.block(x + i * scale, y + j * scale, scale, color);
-    x += font6x12::W * scale;
-  }
-}
-
-bool disk(int i, int j, int r2) {
-  const int dx = i * 2 - 11, dy = j * 2 - 11;
-  return dx * dx + dy * dy <= r2;
-}
-
-// 12x12 up arrow, bit 11 is the leftmost pixel. dir 1..3 turn it down, left and right.
-// The head is the small-y end, so a left turn keeps that end at a small i.
-constexpr uint16_t UP_ARROW[12] = {0x000, 0x060, 0x0F0, 0x1F8, 0x060, 0x060, 0x060, 0x060, 0x060, 0x060, 0x000, 0x000};
-
-bool arrow_on(int dir, int i, int j) {
-  int x = i, y = j;
-  if (dir == 1) y = 11 - j;
-  else if (dir == 2) { x = j; y = i; }
-  else if (dir == 3) { x = j; y = 11 - i; }
-  return x >= 0 && x < 12 && y >= 0 && y < 12 && (UP_ARROW[y] >> (11 - x) & 1);
-}
+constexpr float LINE = 16, TEXT = ui::Canvas::TEXT, ICON = 12;
 
 uint32_t face_color(Pad::Face face) {
   switch (face) {
@@ -111,276 +59,190 @@ bool shape_symbol(Pad::Face face) {
   return face == Pad::Face::Cross || face == Pad::Face::Circle || face == Pad::Face::Square || face == Pad::Face::Triangle;
 }
 
-// Squared distance from (px, py) to the segment (x1, y1)-(x2, y2).
-float seg_d2(float px, float py, float x1, float y1, float x2, float y2) {
-  const float dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
-  const float t = l2 ? std::clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0.f, 1.f) : 0;
-  const float x = x1 + t * dx - px, y = y1 + t * dy - py;
-  return x * x + y * y;
-}
-
-void blit_icon(Canvas& d, int x, int y, int scale, std::string_view name, const Pad& pad) {
-  Pad::Face face = Pad::Face::A;
-  const char* pill = nullptr;
-  int arrow = -1;
-  int stick = 0;  // 1 outline, 2 pressed
-  bool start = false;
-  if (name == "south") face = pad.south;
-  else if (name == "east") face = pad.east;
-  else if (name == "west") face = pad.west;
-  else if (name == "north") face = pad.north;
-  else if (name == "lb" || name == "rb" || name == "lt" || name == "rt") {
-    const bool right = name == "rb" || name == "rt";
-    const bool trigger = name == "lt" || name == "rt";
-    if (pad.family == Pad::Family::PlayStation) pill = right ? (trigger ? "R2" : "R1") : (trigger ? "L2" : "L1");
-    else if (pad.family == Pad::Family::Nintendo) pill = right ? (trigger ? "ZR" : "R") : (trigger ? "ZL" : "L");
-    else pill = right ? (trigger ? "RT" : "RB") : (trigger ? "LT" : "LB");
-  } else if (name == "up") arrow = 0;
-  else if (name == "down") arrow = 1;
-  else if (name == "left") arrow = 2;
-  else if (name == "right") arrow = 3;
-  else if (name == "ls" || name == "rs") stick = 1;
-  else if (name == "l3" || name == "r3") stick = 2;
-  else if (name == "start") start = true;
-  else return;
-
-  auto on = [&](int i, int j, uint32_t color) { d.block(x + i * scale, y + j * scale, scale, color); };
-
-  if (pill) {
-    for (int j = 1; j < 11; ++j)
-      for (int i = 0; i < 16; ++i) {
-        const bool end = (i == 0 || i == 15) && (j < 3 || j > 8);
-        if (!end) on(i, j, 0xFF243656);
-      }
-    const int n = pill[1] ? 2 : 1;
-    const int ox = n == 2 ? 2 : 5;
-    text_at(d, x + ox * scale, y, std::string_view(pill, size_t(n)), WHITE, scale);
+// An icon is 12 units high and hangs in a line of text whose top is `y`.
+void icon(ui::Canvas& d, float x, float y, std::string_view name, const Pad& pad) {
+  const float cx = x + ICON / 2, cy = y + ICON / 2;
+  auto arrow = [&](float dx, float dy) {
+    d.line(cx - dx * 4.5f, cy - dy * 4.5f, cx + dx * 4, cy + dy * 4, 1.8f, ui::WHITE);
+    for (float side : {-1.f, 1.f})
+      d.line(cx + dx * 4.5f, cy + dy * 4.5f, cx + dx + dy * side * 3.5f, cy + dy + dx * side * 3.5f, 1.8f, ui::WHITE);
+  };
+  if (name == "up") return arrow(0, -1);
+  if (name == "down") return arrow(0, 1);
+  if (name == "left") return arrow(-1, 0);
+  if (name == "right") return arrow(1, 0);
+  if (name == "lb" || name == "rb" || name == "lt" || name == "rt") {
+    const bool right = name[0] == 'r', trigger = name[1] == 't';
+    const char* label = right ? (trigger ? "RT" : "RB") : (trigger ? "LT" : "LB");
+    if (pad.family == Pad::Family::PlayStation) label = right ? (trigger ? "R2" : "R1") : (trigger ? "L2" : "L1");
+    else if (pad.family == Pad::Family::Nintendo) label = right ? (trigger ? "ZR" : "R") : (trigger ? "ZL" : "L");
+    d.round_rect({x, y, 18, ICON}, 3, ui::BEZEL);
+    d.text(x + (18 - d.text_width(label, 7) + 1.5f) / 2, y + 2.5f, label, ui::WHITE, 7);
     return;
   }
-  if (arrow >= 0) {
-    for (int j = 0; j < 12; ++j)
-      for (int i = 0; i < 12; ++i)
-        if (arrow_on(arrow, i, j)) on(i, j, INK);
+  if (name == "ls" || name == "rs" || name == "l3" || name == "r3") {
+    d.ring(cx, cy, 5.5f, 1.4f, ui::WHITE);
+    d.disc(cx, cy, name[1] == '3' ? 3.4f : 1.8f, ui::WHITE);
     return;
   }
-  if (stick) {
-    for (int j = 0; j < 12; ++j)
-      for (int i = 0; i < 12; ++i) {
-        if (disk(i, j, stick == 2 ? 36 : 16)) on(i, j, INK);
-        else if (disk(i, j, 100) && !disk(i, j, 64)) on(i, j, INK);
-      }
+  if (name == "start") {
+    for (float dy : {-3.f, 0.f, 3.f}) d.line(cx - 4, cy + dy, cx + 4, cy + dy, 1.5f, ui::WHITE);
     return;
   }
-  if (start) {
-    for (int bar = 0; bar < 3; ++bar)
-      for (int i = 2; i < 10; ++i) on(i, 2 + bar * 3, INK);
-    return;
-  }
-
+  const Pad::Face face = name == "south" ? pad.south : name == "east" ? pad.east : name == "west" ? pad.west : pad.north;
   const uint32_t color = face_color(face);
-  for (int j = 0; j < 12; ++j)
-    for (int i = 0; i < 12; ++i) {
-      if (!disk(i, j, shape_symbol(face) ? 110 : 100)) continue;
-      on(i, j, shape_symbol(face) ? 0xFF1A2030 : color);
-    }
   if (!shape_symbol(face)) {
-    const char letter = face_letter(face);
-    const int g = letter - 32;
-    for (int j = 0; j < font6x12::H; ++j)
-      for (int i = 0; i < font6x12::W; ++i)
-        if ((font6x12::glyphs[g * 12 + j] >> (5 - i) & 1) && disk(i + 3, j, 108))
-          d.block(x + (i + 3) * scale, y + j * scale, scale, BLACK);
+    const char letter[] = {face_letter(face), 0};
+    d.disc(cx, cy, 6, color);
+    d.text(cx - (d.text_width(letter, 7, true) - 2) / 2, cy - 3.5f, letter, ui::BLACK, 7, true);
     return;
   }
-  const uint32_t mark = face_color(face);
-  for (int j = 0; j < 12; ++j)
-    for (int i = 0; i < 12; ++i) {
-      bool on_shape = false;
-      if (face == Pad::Face::Cross) on_shape = std::abs(i - j) <= 1 || std::abs(i + j - 11) <= 1;
-      else if (face == Pad::Face::Circle) on_shape = disk(i, j, 78) && !disk(i, j, 32);
-      else if (face == Pad::Face::Square) on_shape = i >= 2 && i <= 9 && j >= 2 && j <= 9 && (i <= 3 || i >= 8 || j <= 3 || j >= 8);
-      else on_shape = seg_d2(float(i), float(j), 5.5f, 1.5f, 1.2f, 10.f) < 1.6f
-          || seg_d2(float(i), float(j), 5.5f, 1.5f, 9.8f, 10.f) < 1.6f
-          || seg_d2(float(i), float(j), 1.2f, 10.f, 9.8f, 10.f) < 1.6f;
-      if (on_shape && disk(i, j, 110)) on(i, j, mark);
-    }
+  d.disc(cx, cy, 6, ui::BEZEL_DARK);
+  auto lines = [&](std::initializer_list<std::array<float, 4>> all) {
+    for (const auto& l : all) d.line(cx + l[0], cy + l[1], cx + l[2], cy + l[3], 1.4f, color);
+  };
+  if (face == Pad::Face::Cross) lines({{-3, -3, 3, 3}, {-3, 3, 3, -3}});
+  else if (face == Pad::Face::Circle) d.ring(cx, cy, 4.2f, 1.4f, color);
+  else if (face == Pad::Face::Square) lines({{-3, -3, 3, -3}, {3, -3, 3, 3}, {3, 3, -3, 3}, {-3, 3, -3, -3}});
+  else lines({{0, -3.8f, 3.6f, 2.4f}, {3.6f, 2.4f, -3.6f, 2.4f}, {-3.6f, 2.4f, 0, -3.8f}});
 }
 
-int icon_width(std::string_view name) {
-  return (name == "lb" || name == "rb" || name == "lt" || name == "rt") ? 16 : 12;
+float icon_width(std::string_view name) {
+  return name == "lb" || name == "rb" || name == "lt" || name == "rt" ? 18 : ICON;
 }
 
-// Draws `{token}` as a glyph and the rest as text. Returns the width used.
-int rich(Canvas& d, int x, int y, std::string_view s, uint32_t color, int scale, const Pad& pad) {
-  const int x0 = x;
-  for (size_t i = 0; i < s.size();) {
-    if (s[i] == '{') {
-      const size_t end = s.find('}', i);
-      if (end == std::string_view::npos) break;
-      const auto name = s.substr(i + 1, end - i - 1);
-      blit_icon(d, x, y, scale, name, pad);
-      x += icon_width(name) * scale;
-      i = end + 1;
-    } else {
-      size_t j = i;
-      while (j < s.size() && s[j] != '{') ++j;
-      text_at(d, x, y, s.substr(i, j - i), color, scale);
-      x += int(j - i) * font6x12::W * scale;
-      i = j;
-    }
-  }
-  return x - x0;
-}
-
-int text_width(std::string_view s, int scale) { return int(s.size()) * font6x12::W * scale; }
-
-// Words of `s` within [x, max_x), stopping at max_y. Returns the y after the last line.
-int wrapped(Canvas& d, int x, int y, int max_x, int max_y, std::string_view s, uint32_t color, int scale) {
-  const int lh = font6x12::H * scale, space = font6x12::W * scale;
-  int cx = x;
-  while (!s.empty() && y + lh <= max_y) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    if (s.empty()) break;
-    const size_t n = s.find(' ');
-    const auto word = s.substr(0, n);
-    const int ww = text_width(word, scale);
-    if (cx > x && cx + ww > max_x) {
-      cx = x;
-      y += lh;
-      if (y + lh > max_y) break;
-    }
-    text_at(d, cx, y, word, color, scale);
-    cx += ww + space;
-    if (n == std::string_view::npos) break;
-    s.remove_prefix(n);
-  }
-  return y + lh;
-}
-
-int wrapped_height(int width, std::string_view s, int scale) {
-  const int lh = font6x12::H * scale, space = font6x12::W * scale;
-  int lines = 1, cx = 0;
+// Draws `{token}` as an icon and the rest as text.
+void rich(ui::Canvas& d, float x, float y, std::string_view s, uint32_t color, const Pad& pad) {
   while (!s.empty()) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    if (s.empty()) break;
-    const size_t n = s.find(' ');
-    const int ww = text_width(s.substr(0, n), scale);
-    if (cx > 0 && cx + ww > width) { ++lines; cx = 0; }
-    cx += ww + space;
-    if (n == std::string_view::npos) break;
-    s.remove_prefix(n);
+    if (s[0] == '{') {
+      const size_t end = s.find('}');
+      const auto name = s.substr(1, end - 1);
+      icon(d, x, y - (ICON - TEXT) / 2, name, pad);
+      x += icon_width(name);
+      s.remove_prefix(end + 1);
+    } else {
+      const auto part = s.substr(0, s.find('{'));
+      x += d.text(x, y, part, color);
+      s.remove_prefix(part.size());
+    }
   }
-  return lines * lh;
+}
+
+// Breaks `s` into lines no wider than `width`, and draws them if `draw`.
+// Returns the height.
+float wrapped(ui::Canvas& d, float x, float y, float width, std::string_view s, uint32_t color, bool draw) {
+  constexpr float STEP = 13;
+  const float top = y;
+  while (!s.empty()) {
+    size_t n = s.size();
+    while (d.text_width(s.substr(0, n)) > width) {
+      const size_t space = n ? s.rfind(' ', n - 1) : std::string_view::npos;
+      if (space == std::string_view::npos || space == 0) break;
+      n = space;
+    }
+    if (draw) d.text(x, y, s.substr(0, n), color);
+    y += STEP;
+    s.remove_prefix(std::min(n + 1, s.size()));
+  }
+  return y - top;
 }
 
 struct Row { const char* icon; const char* label; const char* hint; };
 
-void column(Canvas& d, Rect panel, const Pad& pad, bool flight) {
-  d.fill(panel.x, panel.y, panel.w, panel.h, premul(0xF0101828));
-  const int strip = font6x12::H * SCALE + 8;
-  d.fill(panel.x, panel.y, panel.w, strip, 0xFF1C3C9C);
-  const int pad_x = 8;
-  text_at(d, panel.x + pad_x, panel.y + 4, flight ? "FLIGHT" : "SYSTEMS", WHITE, SCALE);
+}  // namespace
 
-  d.c0 = panel.x;
-  d.r0 = panel.y;
-  d.c1 = panel.x + panel.w;
-  d.r1 = panel.y + panel.h;
-  int y = panel.y + strip + 6;
-  const int slot = 16 * SCALE;
-  const int label_x = panel.x + pad_x + slot + 4;
-  const int right = panel.x + panel.w - pad_x;
-  const int lh = LINE;
+// The size of the panels in VR. The columns fit all their rows and the note.
+constexpr float COLUMN_W = 176, COLUMN_H = 352, BRIEF_W = 440, BRIEF_H = 172;
+
+inline void column(ui::Canvas& d, ui::Rect panel, const Pad& pad, bool flight) {
+  const ui::Rect in = d.screen(panel);
+  d.title(in, flight ? "FLIGHT" : "SYSTEMS");
+  constexpr float MARGIN = 6;
+  const float left = in.x + MARGIN, right = in.x + in.w - MARGIN, label_x = left + 23;
+  float y = in.y + ui::Canvas::BAR + 6;
+  d.clip(in);
 
   auto row = [&](const Row& r) {
-    const int gw = icon_width(r.icon);
-    blit_icon(d, panel.x + pad_x + (16 - gw) / 2 * SCALE, y, SCALE, r.icon, pad);
-    text_at(d, label_x, y, r.label, INK, SCALE);
+    icon(d, left + (18 - icon_width(r.icon)) / 2, y + (LINE - ICON) / 2, r.icon, pad);
+    const float used = d.text(label_x, y + (LINE - TEXT) / 2, r.label, ui::GREEN);
     if (r.hint) {
-      const int hw = text_width(r.hint, SCALE);
-      if (label_x + text_width(r.label, SCALE) + 8 + hw <= right) text_at(d, right - hw, y, r.hint, DIM, SCALE);
+      const float w = d.text_width(r.hint) - 2;
+      if (label_x + used + 4 + w <= right) d.text(right - w, y + (LINE - TEXT) / 2, r.hint, ui::DIM);
     }
-    y += lh;
+    y += LINE;
   };
   auto head = [&](const char* title) {
-    y += 8;
-    text_at(d, panel.x + pad_x, y, title, GOLD, SCALE);
-    y += lh;
+    y += 6;
+    d.text(left, y + (LINE - TEXT) / 2, title, ui::AMBER);
+    y += LINE;
+    d.fill({left, y - 1, right - left, 1}, ui::LINE);
+    y += 2;
   };
 
   if (flight) {
-    const Row rows[] = {
-        {"ls", "Fly", "arrows"}, {"rs", "Throttle", nullptr}, {"rt", "Fire", "Space"},
-        {"south", "Fire", nullptr}, {"east", "Weapon", nullptr}, {"west", "Target", "T"},
-        {"north", "Drop lock", nullptr}, {"l3", "Chaff", "Kp 0"}, {"r3", "Flare", "Kp ."},
-    };
-    for (const Row& r : rows) row(r);
+    for (const Row& r : std::initializer_list<Row>{
+             {"ls", "Fly", "arrows"}, {"rs", "Throttle", "- ="}, {"rt", "Fire", "Space"},
+             {"south", "Fire", nullptr}, {"east", "Weapon", "Return"}, {"west", "Target", "T"},
+             {"north", "Drop lock", "X"}, {"l3", "Chaff", "Kp 0"}, {"r3", "Flare", "Kp ."}}) row(r);
+    if (pad.look) {
+      head("HOLD TO LOOK AROUND");
+      row({"lt", "Look", "right mouse"});
+    }
   } else {
-    const Row craft[] = {{"up", "Brakes", "B"}, {"down", "Gear", "G"}, {"left", "Flaps", "F"}, {"right", "Level", "Home"}};
-    for (const Row& r : craft) row(r);
-    head("HOLD RB");
-    const Row mfd[] = {{"left", "MFD 1", "1"}, {"up", "MFD 2", "2"}, {"right", "MFD 3", "3"}, {"down", "Stealth", "S"}};
-    for (const Row& r : mfd) row(r);
-    head("HOLD LB");
-    const Row rest[] = {{"south", "Burner", "8"}, {"east", "Radar", "R"}, {"west", "View", "F1-4"}, {"north", "HUD", "H"}};
-    for (const Row& r : rest) row(r);
+    for (const Row& r : std::initializer_list<Row>{
+             {"up", "Brakes", "B"}, {"down", "Gear", "G"}, {"left", "Flaps", "F"}, {"right", "Level", "Home"}}) row(r);
+    head(pad.family == Pad::Family::PlayStation ? "HOLD R1" : pad.family == Pad::Family::Nintendo ? "HOLD R" : "HOLD RB");
+    for (const Row& r : std::initializer_list<Row>{
+             {"left", "MFD 1", "1"}, {"up", "MFD 2", "2"}, {"right", "MFD 3", "3"}, {"down", "Stealth", "S"}}) row(r);
+    head(pad.family == Pad::Family::PlayStation ? "HOLD L1" : pad.family == Pad::Family::Nintendo ? "HOLD L" : "HOLD LB");
+    for (const Row& r : std::initializer_list<Row>{
+             {"south", "Burner", "8"}, {"east", "Radar", "R"}, {"west", "View", "F1-F4"}, {"north", "HUD", "H"}}) row(r);
   }
 
   const char* note = flight
       ? "Pull back to raise the nose. The HUD ladder reads 0 when level. Blackout comes past 8g, redout near -3g."
       : "Afterburner ramps the thrust to full. Gear warns at 240 mph and breaks at 320. Flaps rip off above 360 mph.";
-  const int inner = panel.w - 2 * pad_x;
-  const int nh = wrapped_height(inner, note, 1);
-  const int note_y = panel.y + panel.h - pad_x - nh;
-  if (note_y >= y + 8) wrapped(d, panel.x + pad_x, note_y, panel.x + panel.w - pad_x, panel.y + panel.h - 4, note, DIM, 1);
-  d.c0 = 0;
-  d.r0 = 0;
-  d.c1 = d.w;
-  d.r1 = d.h;
+  const float note_y = in.y + in.h - 4 - wrapped(d, left, 0, right - left, note, ui::DIM, false);
+  if (note_y >= y + 4) wrapped(d, left, note_y, right - left, note, ui::DIM, true);
+  d.clip();
 }
 
-void howto(Canvas& d, Rect panel, const Pad& pad) {
-  d.fill(panel.x, panel.y, panel.w, panel.h, premul(0xF0101828));
-  d.c0 = panel.x;
-  d.r0 = panel.y;
-  d.c1 = panel.x + panel.w;
-  d.r1 = panel.y + panel.h;
-  const int x = panel.x + 10;
-  int y = panel.y + 8;
-  const int bottom = panel.y + panel.h - 4;
-  auto line = [&](std::string_view s, uint32_t color, int scale) {
-    if (y + font6x12::H * scale > bottom) return false;
-    rich(d, x, y, s, color, scale, pad);
+inline void brief(ui::Canvas& d, ui::Rect panel, const Pad& pad) {
+  const ui::Rect in = d.screen(panel);
+  const float x = in.x + 8;
+  float y = in.y + 7;
+  d.clip(in);
+  rich(d, x, y, "{south} select   {east} back   {west} delete   {start} menu", ui::AMBER, pad);
+  y += LINE;
+  d.fill({x, y - 2, in.w - 16, 1}, ui::LINE);
+  y += 5;
+  for (const char* s : {
+           "Takeoff: thrust 50%, brakes off, then about 80%.",
+           "Rotate near 200 mph. Raise the gear before 300.",
+           "Land near 200 mph with flaps and gear down.",
+           "Throttle off, nose down, brake to a stop, then Q.",
+           "Dark grey is hostile. Chaff for radar, flares for heat.",
+           "Stealth is low and slow. Name, Return, 1-4 or 6 Zulu."}) {
+    if (y + TEXT > in.y + in.h) break;
+    d.text(x, y, s, ui::GREEN);
     y += LINE;
-    return true;
-  };
-  line("{south} select   {east} back   {west} delete   {start} menu", GOLD, SCALE);
-  y += 4;
-  const char* lines[] = {
-      "Takeoff: thrust 50%, brakes off, then about 80%.",
-      "Rotate near 200 mph. Raise the gear before 300.",
-      "Land near 200 mph with flaps and gear down.",
-      "Throttle off, nose down, brake to a stop, then Q.",
-      "Dark grey is hostile. Chaff for radar, flares for heat.",
-      "Stealth is low and slow. Name, Return, 1-4 or 6 Zulu.",
-  };
-  for (const char* s : lines)
-    if (!line(s, INK, SCALE)) break;
-  line("Keys: arrows, - = throttle, Space fire, Return weapon, T lock, X drop, B F G, 8 burner.", DIM, 1);
-  d.c0 = 0;
-  d.r0 = 0;
-  d.c1 = d.w;
-  d.r1 = d.h;
+  }
+  const char* keys = "Keys: arrows, - = throttle, Space fire, Return weapon, T lock, X drop, B F G, 8 burner.";
+  y += 2;
+  if (y + wrapped(d, x, y, in.w - 16, keys, ui::DIM, false) <= in.y + in.h) wrapped(d, x, y, in.w - 16, keys, ui::DIM, true);
+  d.clip();
 }
-
-}  // namespace
 
 // The logical picture while the menu is open. `game` is the emulated screen,
-// in the same pixels, kept at the top. One logical pixel matches one pixel of
-// the picture when that picture fills the window, so the card scales with it.
+// in the same units, kept at the top. The picture would be VIEW_W of them wide if
+// it filled the window, so the card scales with it.
 // A column is wide enough for "Drop lock" beside its icon. The strip under
 // the picture holds the button row, the six lines of the brief and the keys.
-struct Frame { int w = 0, h = 0; Rect game; };
+struct Frame {
+  int w = 0, h = 0;
+  Rect game;
+  bool operator==(const Frame&) const = default;
+};
 
 inline Frame place(int window_w, int window_h, int view_w, int view_h) {
   window_w = std::max(window_w, 1);
@@ -401,17 +263,17 @@ inline Frame place(int window_w, int window_h, int view_w, int view_h) {
   return {lw, lh, {side + (box_w - gw) / 2, 0, gw, gh}};
 }
 
-// `avoid` is left clear. The card fills the left, the right and the space below.
-inline void draw(uint32_t* pixels, int w, int h, Rect avoid, const Pad& pad = {}) {
-  if (!pixels || w <= 0 || h <= 0 || avoid.w <= 0 || avoid.h <= 0) return;
-  Canvas d{pixels, w, h, 0, 0, w, h};
+// `d` is w x h units. `avoid` is left clear. The card fills the left, the right
+// and the space below.
+inline void draw(ui::Canvas& d, int w, int h, Rect avoid, const Pad& pad = {}) {
   constexpr int gap = 4;
-  const Rect left{gap, gap, avoid.x - 2 * gap, h - 2 * gap};
-  const Rect right{avoid.x + avoid.w + gap, gap, w - (avoid.x + avoid.w + gap) - gap, h - 2 * gap};
-  const Rect below{avoid.x, avoid.y + avoid.h + gap, avoid.w, h - (avoid.y + avoid.h + gap) - gap};
+  auto rect = [](int x, int y, int rw, int rh) { return ui::Rect{float(x), float(y), float(rw), float(rh)}; };
+  const ui::Rect left = rect(gap, gap, avoid.x - 2 * gap, h - 2 * gap);
+  const ui::Rect right = rect(avoid.x + avoid.w + gap, gap, w - (avoid.x + avoid.w) - 2 * gap, h - 2 * gap);
+  const ui::Rect below = rect(avoid.x, avoid.y + avoid.h + gap, avoid.w, h - (avoid.y + avoid.h) - 2 * gap);
   if (left.w > 48 && left.h > 48) column(d, left, pad, true);
   if (right.w > 48 && right.h > 48) column(d, right, pad, false);
-  if (below.w > 48 && below.h > 24) howto(d, below, pad);
+  if (below.w > 48 && below.h > 32) brief(d, below, pad);
 }
 
 }  // namespace pilot_card

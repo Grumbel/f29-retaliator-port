@@ -31,9 +31,16 @@ public:
   void begin(int shape_w, int shape_h, SDL_FRect content = {-1.f, -1.f, -1.f, -1.f});
   // XRGB or, if `blend`, premultiplied ARGB. The place is in parts of the game.
   void image(const uint32_t* pixels, int w, int h, bool linear, bool blend, SDL_FRect at = {0, 0, 1, 1});
-  // The same, across the whole picture, including the margin around the game.
-  void cover(const uint32_t* pixels, int w, int h, bool linear, bool blend);
+  // Premultiplied ARGB across the whole picture, including the margin around the
+  // game. Null pixels: the same as the last time.
+  void cover(const uint32_t* pixels, int w, int h);
   void scene(const NativeView& view);
+  // The size of the game's part of the window, in pixels, after begin().
+  int area_w() const { return area_.w; }
+  int area_h() const { return area_.h; }
+  // Instead of scene() and the picture over it: the 3D cockpit as eye 0 of `head`
+  // sees it, which is as large as the game's part of the window.
+  void cockpit(const NativeView& view, const vr::HeadView& head);
   // XRGB pixels of the picture, as displayed (canvas or whole window).
   std::vector<uint32_t> read(int& w, int& h) const;
   std::vector<uint32_t> read_window(int& w, int& h) const;
@@ -43,12 +50,16 @@ public:
   // ---- VR eye rendering (into the currently bound eye framebuffer) ----
   void vr_begin_eye(int w, int h);
   void vr_scene_eye(const NativeView& view, const vr::HeadView& head, int eye_index);
-  // Uploads a 2D image into a VR texture slot (0..3); premultiplies alpha when `blend` is true.
-  void vr_set_image(int slot, const uint32_t* argb, int w, int h, bool blend);
+  // Uploads a 2D image into a VR texture slot: opaque, with alpha, or for vr_panel_eye()
+  // with alpha that is already multiplied.
+  enum class Alpha { None, Straight, Panel };
+  void vr_set_image(int slot, const uint32_t* argb, int w, int h, Alpha alpha);
   // Draws a VR texture slot as a 320x200 screen aligned to `vp` at infinity (distance <= 0)
   // or on a plane `distance` metres ahead of the seat.
   void vr_screen_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
                      const did::Viewport& vp, float size, bool blend, float distance = 0.f);
+  // Draws a slot on a rectangle in the cockpit, over everything else.
+  void vr_panel_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat, const vr::Quad& at);
   // Draws the exterior airframe shell, cockpit tub / 3D panel, animated controls, and live
   // instrument faces (sampling `slot` when `modelled` is true).
   void vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
@@ -62,7 +73,7 @@ private:
   explicit GlView(SDL_Window* window);
   bool init();
   void resize_scene(int w, int h);
-  void upload(const uint32_t* pixels, int w, int h, bool linear);
+  void upload(VrTex& to, const uint32_t* pixels, int w, int h, bool linear);
   void quad(unsigned texture, bool blend, SDL_FRect at, Rect view);
   void vr_draw_image_tris(int slot, const std::vector<float>& verts, const float* clip, float sx, float sy,
                           bool blend, float near_z = 0.f);
@@ -72,7 +83,7 @@ private:
   std::unique_ptr<Functions> gl_;
   unsigned image_program_ = 0, scene_program_ = 0;
   unsigned vr_image_program_ = 0, cockpit_program_ = 0;
-  unsigned vao_ = 0, scene_vao_ = 0, vertices_ = 0, texture_ = 0;
+  unsigned vao_ = 0, scene_vao_ = 0, vertices_ = 0;
   unsigned vr_image_vao_ = 0, vr_image_vbo_ = 0;
   unsigned cockpit_vao_ = 0, interior_vbo_ = 0, controls_vbo_ = 0, airframe_vbo_ = 0;
   int interior_count_ = 0, controls_count_ = 0, airframe_count_ = 0;
@@ -88,10 +99,10 @@ private:
   std::vector<float> glass_verts_;
   std::vector<uint8_t> vr_upload_;
   std::vector<uint8_t> upload_buf_;
-  std::array<VrTex, 4> vr_tex_{};
-  int texture_w_ = 0, texture_h_ = 0;
+  std::array<VrTex, 6> vr_tex_{};
+  VrTex texture_, cover_;
   // The scene has a multisampled buffer that is resolved to a texture.
-  unsigned samples_fbo_ = 0, samples_ = 0, scene_fbo_ = 0, scene_texture_ = 0;
+  unsigned samples_fbo_ = 0, samples_ = 0, depth_ = 0, scene_fbo_ = 0, scene_texture_ = 0;
   int scene_w_ = 0, scene_h_ = 0;
   Rect canvas_{};  // the whole picture, in window pixels (origin at the bottom)
   Rect area_{};    // the game, inside the picture

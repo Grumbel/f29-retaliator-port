@@ -181,4 +181,34 @@ inline void eye_projection(const EyeView& e, double out[9]) {
 }
 
 }  // namespace math
+
+// The view of the 3D cockpit on a monitor: one eye at the pilot's place, looking
+// `yaw` to the right and `pitch` up (radians). The middle of the picture is below
+// the horizon, as in the game, so that the instruments are in view.
+inline HeadView monitor_view(double yaw, double pitch, int width, int height) {
+  constexpr double UP = .32, DOWN = .84;  // tangents
+  const double side = std::atan((UP + DOWN) / 2 * width / std::max(height, 1));
+  const math::Mat pose = math::from_angles(yaw, pitch, 0), poses[2] = {pose, pose};
+  const double fov[4] = {-side, side, std::atan(UP), -std::atan(DOWN)};
+  const double fovs[2][4] = {{fov[0], fov[1], fov[2], fov[3]}, {fov[0], fov[1], fov[2], fov[3]}};
+  const int sizes[2][2] = {{width, height}, {width, height}};
+  return math::head_view(poses, fovs, sizes, 0);
+}
+
+// A rectangle in the seat's space, in metres: top left, top right, bottom right,
+// bottom left, as its viewer sees them.
+using Quad = std::array<std::array<float, 3>, 4>;
+
+// `distance` ahead of the eye, turned `yaw` to the right and `pitch` up
+// (radians), and facing the eye.
+inline Quad facing_quad(double yaw, double pitch, double distance, double width, double height) {
+  const double cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+  Quad q{};
+  for (size_t i = 0; i < 4; ++i) {
+    const double x = (i == 1 || i == 2 ? .5 : -.5) * width, y = (i < 2 ? .5 : -.5) * height;
+    q[i] = {float(-sy * cp * distance - cy * x + sy * sp * y), float(sp * distance + cp * y),
+            float(cy * cp * distance - sy * x - cy * sp * y)};
+  }
+  return q;
+}
 }  // namespace vr

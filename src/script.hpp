@@ -13,6 +13,7 @@
 //   axes <lx> <ly> <rx> <ry> <left trigger> <right trigger>
 //   menu toggle|<key name> (the port's menu; headless, the game goes on)
 //   set <setting> <number> (as in the settings file)
+//   look <right> <up> (degrees; the head in the 3D cockpit on a monitor)
 //   profile <file> (first use starts it, the second writes it)
 #pragma once
 

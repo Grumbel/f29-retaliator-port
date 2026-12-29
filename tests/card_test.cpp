@@ -19,11 +19,11 @@ int fail(const char* what) {
   return 1;
 }
 
-pilot_card::Rect placed(Menu::Rect m) {
+pilot_card::Rect placed(ui::Rect m) {
   const float s = 600.f / float(Menu::H);
   const float ox = (1024.f - float(Menu::W) * s) / 2.f;
-  const float x0 = ox + float(m.x) * s, y0 = float(m.y) * s;
-  const float x1 = ox + float(m.x + m.w) * s, y1 = float(m.y + m.h) * s;
+  const float x0 = ox + m.x * s, y0 = m.y * s;
+  const float x1 = ox + (m.x + m.w) * s, y1 = (m.y + m.h) * s;
   return {int(std::floor(x0)), int(std::floor(y0)), int(std::ceil(x1)) - int(std::floor(x0)),
           int(std::ceil(y1)) - int(std::floor(y0))};
 }
@@ -42,6 +42,13 @@ bool clear(const std::vector<uint32_t>& px, pilot_card::Rect r, int stride) {
   return true;
 }
 
+std::vector<uint32_t> card(int w, int h, pilot_card::Rect avoid, const pilot_card::Pad& pad) {
+  ui::Canvas canvas;
+  canvas.reset(float(w), float(h), 1);
+  pilot_card::draw(canvas, w, h, avoid, pad);
+  return canvas.pixels();
+}
+
 // Ink in one side of a 12px arrow, the same size as a menu glyph.
 // side: 0 left, 1 right, 2 top, 3 bottom.
 int arrow_ink(const std::vector<uint32_t>& px, int stride, int ix, int iy, int side) {
@@ -50,7 +57,7 @@ int arrow_ink(const std::vector<uint32_t>& px, int stride, int ix, int iy, int s
   int n = 0;
   for (int j = 0; j < rh; ++j)
     for (int i = 0; i < rw; ++i)
-      if (px[size_t((iy + y0 + j) * stride + ix + x0 + i)] == 0xFFE4ECF8) ++n;
+      if (px[size_t((iy + y0 + j) * stride + ix + x0 + i)] == ui::WHITE) ++n;
   return n;
 }
 
@@ -119,17 +126,16 @@ int main(int argc, char** argv) {
   if (avoid.x < 100 || avoid.y > 40 || avoid.y + avoid.h > 500) return fail("the menu does not leave room below");
 
   constexpr int W = 1024, H = 600;
-  std::vector<uint32_t> xbox(size_t(W * H));
-  pilot_card::draw(xbox.data(), W, H, avoid, {});
+  const std::vector<uint32_t> xbox = card(W, H, avoid, {});
   if (!clear(xbox, avoid, W)) return fail("the card draws over the menu");
   if (!painted(xbox, 4, 4, avoid.x - 8, 40, W)) return fail("nothing is left of the menu");
   if (!painted(xbox, avoid.x + avoid.w + 4, 4, W - (avoid.x + avoid.w) - 8, 40, W)) return fail("nothing is right of the menu");
   if (!painted(xbox, avoid.x, avoid.y + avoid.h + 4, avoid.w, H - (avoid.y + avoid.h) - 8, W))
     return fail("nothing is below the menu");
 
-  // Same placement as column(): gap 4, title strip, then Brakes Gear Flaps Level.
-  const int icon_x = avoid.x + avoid.w + 4 + 8 + 2;
-  const int icon_y = 4 + (12 + 8) + 6;
+  // Same placement as column(): gap 4, bezel, title bar, then Brakes Gear Flaps Level.
+  const int icon_x = avoid.x + avoid.w + 4 + 4 + 6 + 3;
+  const int icon_y = 4 + 4 + 20 + 6 + 2;
   if (!arrow_points(xbox, W, icon_x, icon_y, 0, -1)) return fail("the brakes arrow does not point up");
   if (!arrow_points(xbox, W, icon_x, icon_y + 16, 0, 1)) return fail("the gear arrow does not point down");
   if (!arrow_points(xbox, W, icon_x, icon_y + 32, -1, 0)) return fail("the flaps arrow does not point left");
@@ -141,8 +147,7 @@ int main(int argc, char** argv) {
   ps.east = pilot_card::Pad::Face::Circle;
   ps.west = pilot_card::Pad::Face::Square;
   ps.north = pilot_card::Pad::Face::Triangle;
-  std::vector<uint32_t> play(size_t(W * H));
-  pilot_card::draw(play.data(), W, H, avoid, ps);
+  const std::vector<uint32_t> play = card(W, H, avoid, ps);
   if (play == xbox) return fail("a PlayStation pad is drawn as an Xbox pad");
 
   pilot_card::Pad ns;
@@ -151,9 +156,24 @@ int main(int argc, char** argv) {
   ns.east = pilot_card::Pad::Face::A;
   ns.west = pilot_card::Pad::Face::Y;
   ns.north = pilot_card::Pad::Face::X;
-  std::vector<uint32_t> sw(size_t(W * H));
-  pilot_card::draw(sw.data(), W, H, avoid, ns);
+  const std::vector<uint32_t> sw = card(W, H, avoid, ns);
   if (sw == xbox) return fail("a Nintendo pad keeps the Xbox letters");
+
+  pilot_card::Pad look;
+  look.look = true;
+  if (card(W, H, avoid, look) == xbox) return fail("the card does not tell how to look around");
+
+  // In VR the panels have their own pictures, and room for everything.
+  using namespace pilot_card;
+  for (const bool flight : {true, false}) {
+    ui::Canvas canvas;
+    canvas.reset(COLUMN_W, COLUMN_H, 1);
+    column(canvas, {0, 0, COLUMN_W, COLUMN_H}, look, flight);
+    int dim = 0;
+    for (int y = int(COLUMN_H) - 60; y < int(COLUMN_H); ++y)
+      for (int x = 0; x < int(COLUMN_W); ++x) dim += canvas.pixels()[size_t(y * canvas.w() + x)] == ui::DIM;
+    if (dim < 200) return fail("the note does not fit into the column");
+  }
 
   // The card sits in the window, around the emulated picture.
   const auto frame = pilot_card::place(1024, 600, 1024, 600);
@@ -162,8 +182,7 @@ int main(int argc, char** argv) {
   if (frame.game.x < 80 || frame.game.x + frame.game.w > frame.w - 80) return fail("no room beside the picture");
   if (frame.game.y + frame.game.h > frame.h - 80) return fail("no room under the picture");
   if (std::abs(double(frame.game.w) / frame.game.h - 1024.0 / 600.0) > 0.02) return fail("the picture is stretched");
-  std::vector<uint32_t> window(size_t(frame.w * frame.h));
-  pilot_card::draw(window.data(), frame.w, frame.h, frame.game, {});
+  const std::vector<uint32_t> window = card(frame.w, frame.h, frame.game, {});
   if (!clear(window, frame.game, frame.w)) return fail("the card draws on the picture");
   if (!painted(window, 4, 4, frame.game.x - 8, 40, frame.w)) return fail("nothing is left of the window");
   if (!painted(window, frame.game.x + frame.game.w + 4, 4, frame.w - (frame.game.x + frame.game.w) - 8, 40, frame.w))

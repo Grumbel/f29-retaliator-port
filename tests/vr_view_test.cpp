@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <utility>
 
 using namespace vr;
 using vr::math::Mat;
@@ -94,6 +95,33 @@ int main() {
     const double s = std::sqrt(0.5);
     const Mat q = math::from_quat(0, s, 0, s);
     check(near(math::yaw_of(q), 90 * deg), "quaternion yaw");
+  }
+  {  // The 3D cockpit on a monitor: square pixels, and more below the horizon than above.
+    const HeadView h = monitor_view(0, 0, 1024, 600);
+    const EyeView& e = h.eye[0];
+    to_head(h, ahead, v);
+    check(near(v[2], 1), "the monitor's view is straight ahead");
+    check(e.width == 1024 && e.height == 600 && near(e.tan_left, -e.tan_right) && -e.tan_down > e.tan_up, "monitor frustum");
+    check(near((e.tan_right - e.tan_left) / 1024, (e.tan_up - e.tan_down) / 600), "monitor pixels are square");
+    const HeadView right = monitor_view(90 * deg, 0, 1024, 600);
+    to_head(right, ahead, v);
+    check(near(v[0], 1) && near(v[2], 0), "looking right on a monitor");
+  }
+  {  // Panels in the cockpit: at their distance, facing the eye, not mirrored.
+    for (const auto [yaw, pitch] : {std::pair{0.0, 0.0}, {38 * deg, 0.0}, {-38 * deg, 0.0}, {0.0, -45 * deg}}) {
+      const Quad q = facing_quad(yaw, pitch, .7, .4, .2);
+      double mid[3], u[3], w[3];
+      for (size_t i = 0; i < 3; ++i) {
+        mid[i] = (double(q[0][i]) + double(q[2][i])) / 2;
+        u[i] = double(q[1][i]) - double(q[0][i]);
+        w[i] = double(q[0][i]) - double(q[3][i]);
+      }
+      auto dot = [](const double* a, const double* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+      check(near(std::sqrt(dot(mid, mid)), .7) && near(dot(u, u), .16) && near(dot(w, w), .04), "size and distance of a panel");
+      check(near(dot(mid, u), 0) && near(dot(mid, w), 0) && near(dot(u, w), 0), "a panel faces the eye");
+      check(near(mid[0], -std::sin(yaw) * std::cos(pitch) * .7) && near(mid[1], std::sin(pitch) * .7), "place of a panel");
+      check(u[0] < 0 && w[1] > 0, "a panel is mirrored");
+    }
   }
   return failures ? 1 : 0;
 }

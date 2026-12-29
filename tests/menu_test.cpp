@@ -14,15 +14,43 @@ int fail(const char* what) {
   return 1;
 }
 
-bool has(const std::vector<uint32_t>& pixels, uint32_t color) {
-  for (uint32_t c : pixels)
+bool has(const ui::Canvas& canvas, uint32_t color) {
+  for (uint32_t c : canvas.pixels())
     if (c == color) return true;
   return false;
+}
+
+// The strokes stay on the grid, and letters are not mistaken for each other.
+int font() {
+  namespace f = stroke_font;
+  for (char c = 33; c < 127; ++c) {
+    const std::string_view g = f::glyph(c);
+    if (g.empty()) return fail("a letter is missing");
+    for (size_t i = 0; i < g.size(); i += g[i] == ' ' ? 1 : 2) {
+      if (g[i] == ' ') continue;
+      if (i + 1 >= g.size() || f::digit(g[i]) < 0 || f::digit(g[i]) > 10 || f::digit(g[i + 1]) < 0 ||
+          f::digit(g[i + 1]) > f::CAP + f::DESCENT)
+        return fail("a letter leaves the grid");
+    }
+    for (char d = 33; d < c; ++d)
+      if (f::glyph(d) == g && !(d == '0' && c == 'O')) return fail("two letters are the same");
+  }
+  ui::Canvas canvas;
+  for (float scale : {.625f, 1.f, 1.37f, 2.5f}) {
+    canvas.reset(100, 20, scale);
+    const float drawn = canvas.text(2, 2, "Retaliator 29", ui::GREEN);
+    if (drawn != canvas.text_width("Retaliator 29")) return fail("text is not as wide as measured");
+    if (drawn < 60 || drawn > 100) return fail("the width of text depends on the scale");
+    if (canvas.text_width("0123456789") != canvas.text_width("1111111111")) return fail("digits differ in width");
+    if (!has(canvas, ui::GREEN)) return fail("strokes are not sharp");
+  }
+  return 0;
 }
 
 }  // namespace
 
 int main() {
+  if (font()) return 1;
   Menu menu;
   menu.push({"LOAD", {}});
   menu.key(Menu::Key::Up);
@@ -32,9 +60,9 @@ int main() {
   if (!menu.open()) return fail("an empty page closed itself");
   menu.message = "There are no savestates";
   const auto& empty = menu.draw();
-  if (empty.size() != size_t(Menu::W * Menu::H) || !has(empty, 0xFF1C3C9C)) return fail("empty page is not drawn");
-  const Menu::Rect panel = menu.panel();
-  if (panel.x != 40 || panel.y != 8 || panel.w != 400 || panel.h <= 0 || panel.y + panel.h >= Menu::H)
+  if (empty.w() != Menu::W || empty.h() != Menu::H || !has(empty, ui::TITLE)) return fail("empty page is not drawn");
+  const ui::Rect panel = menu.panel();
+  if (panel.x != 40 || panel.y != 6 || panel.w != 400 || panel.h <= 0 || panel.y + panel.h >= Menu::H)
     return fail("the panel is not kept at the top");
   menu.key(Menu::Key::Back);
   if (menu.open()) return fail("Back did not close the only page");
@@ -58,7 +86,11 @@ int main() {
   menu.key(Menu::Key::Up);
   if (!menu.open()) return fail("Up closed the menu");
   const auto& scrolled = menu.draw();
-  if (!has(scrolled, 0xFF1C3C9C) || !has(scrolled, 0xFF2C4C80)) return fail("a long list scrolls off the page");
+  if (!has(scrolled, ui::TITLE) || !has(scrolled, ui::SELECTED)) return fail("a long list scrolls off the page");
+
+  if (menu.panel().y + menu.panel().h > Menu::H) return fail("a long list leaves the picture");
+  const auto& large = menu.draw(2.5f);
+  if (large.w() != Menu::W * 5 / 2 || large.h() != Menu::H * 5 / 2) return fail("the menu does not follow the scale");
 
   uint32_t picture[Menu::PIC_W * Menu::PIC_H] = {};
   picture[0] = 0x112233;

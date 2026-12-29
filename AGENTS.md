@@ -13,6 +13,10 @@ from the RoboCop 3 port, which has the same 3D engine.
   (and `VERSION` increased). `src/slots.hpp` is the file format.
 - `src/frontend.*` – SDL3 window, sound, menu, scripted input; `src/input.hpp`,
   `src/disk_store.hpp` (which disk is used, its saved copy), `src/settings.hpp`.
+- `src/ui.hpp` – canvas and colours of the port's menu (`src/menu.hpp`) and help
+  (`src/pilot_card.hpp`), drawn at the display's resolution with `src/stroke_font.hpp`.
+- `src/vr*.hpp`, `src/vr.cpp` – OpenXR and the 3D cockpit, also used on a monitor;
+  `docs/vr.md`, `tests/check_vr.sh DISK`.
 - `src/did/` – native drawing of the 3D scenes: `scene.hpp` reads them from the
   guest, `exact.*` is pixel-exact and the reference;
   `frame.*` (recorded scenes, interpolation, view distance) and `painter.*` draw at

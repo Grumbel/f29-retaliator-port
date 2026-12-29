@@ -4,7 +4,7 @@
 // The port's own menu, drawn over the game: a stack of pages with items.
 #pragma once
 
-#include "font6x12.hpp"
+#include "ui.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -30,20 +30,16 @@ struct MenuPage {
 
 class Menu {
 public:
-  static constexpr int W = 480, H = 360, PIC_W = 160, PIC_H = 100, VISIBLE = 12;
+  static constexpr int W = 480, H = 360, PIC_W = 160, PIC_H = 100, VISIBLE = 15;
   enum class Key { Up, Down, Left, Right, Select, Back, Delete };
-  struct Rect { int x = 0, y = 0, w = 0, h = 0; };
-
-  // The panel drawn by the last draw(), in menu pixels. It stays at the top
-  // of the picture.
-
   bool open() const { return !stack_.empty(); }
   void push(MenuPage page) { stack_.push_back(std::move(page)); message.clear(); }
   void replace(MenuPage page) { if (open()) stack_.back() = std::move(page); else push(std::move(page)); }
   void pop() { if (open()) stack_.pop_back(); }
   void close() { stack_.clear(); }
   std::string message;  // last line, until the next key
-  Rect panel() const { return panel_; }
+  // Where the last draw() put the panel, in units. It stays at the top.
+  ui::Rect panel() const { return panel_; }
 
   void key(Key k) {
     if (!open()) return;
@@ -65,75 +61,77 @@ public:
     else if (item.select && k == Key::Select) item.select();
   }
 
-  // W x H pixels, ARGB with premultiplied alpha.
-  const std::vector<uint32_t>& draw() {
-    pixels_.assign(size_t(W * H), 0);
+  // W x H units, each `scale` pixels wide.
+  const ui::Canvas& draw(float scale = 1) {
+    canvas_.reset(W, H, scale);
     panel_ = {};
-    if (!open()) return pixels_;
+    if (!open()) return canvas_;
     const MenuPage& p = stack_.back();
-    constexpr int LINE = 16, X = 40, WIDTH = W - 2 * X;
+    constexpr float LINE = 17, X = 40, TOP = 6, WIDTH = W - 2 * X, FOOT = 22, TEXT = ui::Canvas::TEXT;
+    constexpr float ABOVE = ui::Canvas::BORDER + ui::Canvas::BAR + 7;  // from the top of the panel to the items
     const int n = int(p.items.size());
     const int shown = std::min(n, VISIBLE);
     const bool pictures = std::any_of(p.items.begin(), p.items.end(), [](const MenuItem& m) { return bool(m.picture); });
-    int height = LINE * (shown + 5);
-    if (pictures) height = std::max(height, 32 + PIC_H + 24);
-    height = std::min(height, H - 16);
-    const int top = 8;
-    panel_ = {X, top, WIDTH, height};
-    fill(X, top, WIDTH, height, 0xD8101828);
-    fill(X, top, WIDTH, 22, 0xFF1C3C9C);
-    print(X + 10, top + 5, p.title, 0xFFFFFFFF);
+    float height = LINE * float(std::max(shown, 1));
+    if (pictures) height = std::max(height, PIC_H + 4.f);
+    panel_ = {X, TOP, WIDTH, ABOVE + height + 5 + FOOT + ui::Canvas::BORDER};
+    const ui::Rect in = canvas_.screen(panel_);
+    canvas_.title(in, p.title);
+
     const int at = n ? std::clamp(p.at, 0, n - 1) : 0;
-    int first = 0;
-    if (n > shown) {
-      first = at - shown / 2;
-      if (first < 0) first = 0;
-      if (first > n - shown) first = n - shown;
-    }
+    const int first = std::clamp(at - shown / 2, 0, n - shown);
+    const float left = in.x + 8, top = panel_.y + ABOVE;
+    const float right = in.x + in.w - 10 - (pictures ? PIC_W + 12.f : 0);
     for (int row = 0; row < shown; ++row) {
       const int i = first + row;
       const MenuItem& item = p.items[size_t(i)];
-      const int y = top + 32 + row * LINE;
+      const float y = top + float(row) * LINE, text_y = y + (LINE - TEXT) / 2;
       const bool selected = i == at;
-      const uint32_t* from = selected && item.picture ? item.picture() : nullptr;
-      const int right = X + WIDTH - 10 - (pictures ? PIC_W + 10 : 0);
-      if (selected) fill(X + 4, y - 2, right - X, LINE, 0xFF2C4C80);
-      print(X + 10, y, item.text, selected ? 0xFFFFFFFF : 0xFFC8D0DC);
-      if (item.value) {
-        const std::string v = item.change ? "< " + item.value() + " >" : item.value();
-        print(right - int(v.size()) * font6x12::W, y, v, selected ? 0xFFFFE070 : 0xFFA8B4C8);
+      if (selected) {
+        canvas_.fill({in.x + 2, y, right + 4 - in.x, LINE}, ui::SELECTED);
+        canvas_.fill({in.x + 2, y, 2, LINE}, ui::AMBER);
       }
-      if (!from) continue;
-      for (int r = 0; r < PIC_H; ++r)
-        for (int c = 0; c < PIC_W; ++c) {
-          const int x = X + WIDTH - 10 - PIC_W + c, py = top + 32 + r;
-          if (py >= 0 && py < H && x >= 0 && x < W) pixels_[size_t(py * W + x)] = 0xFF000000 | (from[r * PIC_W + c] & 0xFFFFFF);
+      // Two spaces make it part of the item above.
+      const size_t indent = std::min(item.text.find_first_not_of(' '), item.text.size());
+      canvas_.text(left + 6.f * float(indent), text_y, item.text.substr(indent), selected ? ui::WHITE : ui::GREEN);
+      if (item.value) {
+        const std::string value = item.value();
+        const float arrows = item.change ? 12 : 0;
+        const float x = right - arrows - canvas_.text_width(value);
+        canvas_.text(x, text_y, value, selected || item.change ? ui::AMBER : ui::DIM);
+        if (item.change && selected) {
+          arrow(x - 9, text_y + TEXT / 2, -4, 0);
+          arrow(right - 5, text_y + TEXT / 2, 4, 0);
         }
+      }
+      if (selected && item.picture)
+        if (const uint32_t* from = item.picture()) picture(from, in.x + in.w - 10 - PIC_W, top + 2);
     }
+    // There is more above or below.
+    if (first > 0) arrow(in.x + in.w - 5, top + 5, 0, -3);
+    if (first + shown < n) arrow(in.x + in.w - 5, top + LINE * float(shown) - 5, 0, 3);
+
+    const float foot = in.y + in.h - FOOT;
+    canvas_.fill({in.x + 8, foot, in.w - 16, 1}, ui::LINE);
     const std::string line = !message.empty() ? message : p.hint.empty() ? std::string("Arrows, Return, Escape") : p.hint;
-    print(X + 10, top + height - 20, line, message.empty() ? 0xFF7888A0 : 0xFFFFE070);
-    return pixels_;
+    canvas_.text(left, foot + 8, line, message.empty() ? ui::DIM : ui::AMBER);
+    return canvas_;
   }
 
 private:
-  void fill(int x, int y, int w, int h, uint32_t argb) {
-    const uint32_t a = argb >> 24;
-    uint32_t c = a << 24;
-    for (int shift : {0, 8, 16}) c |= ((argb >> shift & 0xFF) * a / 255) << shift;
-    for (int j = std::max(y, 0); j < std::min(y + h, H); ++j) std::fill_n(pixels_.begin() + j * W + x, w, c);
+  // A tip at (dx, dy) from the middle.
+  void arrow(float x, float y, float dx, float dy) {
+    canvas_.line(x - dx / 2 - dy, y - dy / 2 - dx, x + dx / 2, y + dy / 2, 1.5f, ui::AMBER);
+    canvas_.line(x - dx / 2 + dy, y - dy / 2 + dx, x + dx / 2, y + dy / 2, 1.5f, ui::AMBER);
   }
-  void print(int x, int y, const std::string& text, uint32_t argb) {
-    using namespace font6x12;
-    for (char ch : text) {
-      const int g = ch >= 32 && ch < 127 ? ch - 32 : '?' - 32;
-      for (int j = 0; j < font6x12::H; ++j)
-        for (int i = 0; i < font6x12::W; ++i)
-          if ((glyphs[g * 12 + j] >> (5 - i) & 1) && x + i < Menu::W && y + j >= 0 && y + j < Menu::H) pixels_[size_t((y + j) * Menu::W + x + i)] = argb;
-      x += font6x12::W;
-    }
+  void picture(const uint32_t* from, float x, float y) {
+    canvas_.fill(ui::Rect{x, y, PIC_W, PIC_H}.inset(-1), ui::BEZEL);
+    for (int r = 0; r < PIC_H; ++r)
+      for (int c = 0; c < PIC_W; ++c)
+        canvas_.fill({x + float(c), y + float(r), 1, 1}, 0xFF000000 | from[r * PIC_W + c]);
   }
 
   std::vector<MenuPage> stack_;
-  std::vector<uint32_t> pixels_;
-  Rect panel_{};
+  ui::Canvas canvas_;
+  ui::Rect panel_{};
 };

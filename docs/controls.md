@@ -223,7 +223,12 @@ nothing; further out, the key is held for more of each four frames, and past
 26000 it is held the whole time. Up is more thrust. This is not the port-1
 cheat: that stick also writes the pitch word. The right stick's horizontal
 axis is not used. The right trigger is the joystick fire, with the same
-hysteresis as before. The left trigger is not used.
+hysteresis as before.
+
+With the 3D cockpit on a monitor, the left trigger makes the right stick turn the
+head instead of moving the throttle, and the right mouse button does the same with
+the mouse. Neither reaches the game then. Letting go looks ahead again. Without
+that cockpit the left trigger is not used.
 
 LB and RB are shifts and send no key by themselves. The shift counts only when
 it is already held and the other button then goes down. Letting the shift go,

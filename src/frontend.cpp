@@ -136,7 +136,7 @@ pilot_card::Pad prompts_for(SDL_Gamepad* pad) {
   return out;
 }
 
-// The menu texture keeps its shape and fills the height of the emulated screen.
+// The menu keeps its shape and fills the height of the emulated screen.
 SDL_FRect menu_on(pilot_card::Rect game) {
   const float s = float(game.h) / float(Menu::H);
   const float mw = float(Menu::W) * s;
@@ -148,6 +148,14 @@ SDL_FRect menu_fraction(pilot_card::Rect game) {
   const SDL_FRect at = menu_on(game);
   return {(at.x - float(game.x)) / float(game.w), 0.f, at.w / float(game.w), 1.f};
 }
+
+// In VR the menu is ahead of the pilot, the two columns are beside it and the brief
+// is below like a kneeboard, all at arm's length and turned to the pilot.
+constexpr float VR_PANEL_SCALE = 2.5f;     // pixels per unit
+constexpr double VR_UNIT = .00115;         // metres
+constexpr double VR_MENU_DISTANCE = .68;   // metres, in front of the instruments
+constexpr double VR_MENU_PITCH = -.02, VR_COLUMN_YAW = .66, VR_BRIEF_PITCH = -.86;  // radians
+enum VrSlot { VR_PICTURE, VR_HUD, VR_MENU, VR_FLIGHT, VR_SYSTEMS, VR_BRIEF };
 
 constexpr float VR_EYE_CHOICES[] = {-1.f, 0.f, 0.032f, 0.064f, 0.1f, 0.2f, 0.5f, 1.f, 2.f, 5.f};
 constexpr float VR_COCKPIT_DISTANCES[] = {0.5f, 0.6f, 0.7f, 0.8f, 1.0f, 1.5f, 0.f};
@@ -251,9 +259,7 @@ bool Frontend::open_window() {
   if (!ren_) return sdl_error("SDL_CreateRenderer");
   SDL_SetRenderLogicalPresentation(ren_, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, amiga::FB_W, amiga::FB_H);
-  menu_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, Menu::W, Menu::H);
-  if (!tex_ || !menu_tex_) return sdl_error("SDL_CreateTexture");
-  SDL_SetTextureBlendMode(menu_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+  if (!tex_) return sdl_error("SDL_CreateTexture");
   return true;
 }
 
@@ -350,19 +356,24 @@ bool Frontend::draw_gl(double later) {
   gl_->begin(frame.w, frame.h, menu ? game : SDL_FRect{-1.f, -1.f, -1.f, -1.f});
   const bool linear = settings_.filter;
   const bool native = native_.update(later);
-  if (native) {
+  cockpit_shown_ = native && settings_.cockpit && native_.frame().has_panel();
+  const bool looking = update_look();
+  if (cockpit_shown_) {
+    constexpr double DEGREE = 3.14159265358979323846 / 180;
+    gl_->cockpit(native_, vr::monitor_view(look_[0] * DEGREE, look_[1] * DEGREE, gl_->area_w(), gl_->area_h()));
+  } else if (native) {
     gl_->scene(native_);
     gl_->image(native_.overlay().data(), 320, amiga::FB_H, linear, true);
   } else {
     gl_->image(m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, linear, false);
   }
   if (menu) {
-    const auto& drawn = menu_.draw();
-    draw_help(frame);
-    gl_->cover(help_px_.data(), frame.w, frame.h, false, true);
-    gl_->image(drawn.data(), Menu::W, Menu::H, true, true, menu_fraction(frame.game));
+    const bool changed = draw_help(frame);
+    gl_->cover(changed ? help_.pixels().data() : nullptr, help_.w(), help_.h());
+    const ui::Canvas& drawn = menu_.draw(help_.scale() * float(frame.game.h) / float(Menu::H));
+    gl_->image(drawn.pixels().data(), drawn.w(), drawn.h(), true, true, menu_fraction(frame.game));
   }
-  return native && native_.smooth();
+  return (native && native_.smooth()) || looking;
 }
 
 bool Frontend::draw_vr(double later, bool& rendered) {
@@ -378,25 +389,12 @@ bool Frontend::draw_vr(double later, bool& rendered) {
     const bool has_panel = native && native_.frame().has_panel();
     const bool modelled = has_panel && vr_3d_cockpit_;
     if (native) {
-      gl_->vr_set_image(0, native_.panel_overlay().data(), 320, amiga::FB_H, true);
-      gl_->vr_set_image(1, native_.hud().data(), 320, amiga::FB_H, true);
+      gl_->vr_set_image(0, native_.panel_overlay().data(), 320, amiga::FB_H, GlView::Alpha::Straight);
+      gl_->vr_set_image(1, native_.hud().data(), 320, amiga::FB_H, GlView::Alpha::Straight);
     } else {
-      gl_->vr_set_image(0, m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, false);
+      gl_->vr_set_image(0, m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, GlView::Alpha::None);
     }
-    if (menu) {
-      const auto& drawn = menu_.draw();
-      // Menu::draw() outputs premultiplied ARGB; un-premultiply or pass opaque background.
-      std::vector<uint32_t> straight(drawn.size());
-      for (size_t i = 0; i < drawn.size(); ++i) {
-        const uint32_t c = drawn[i], a = c >> 24;
-        if (!a) { straight[i] = 0; continue; }
-        const uint32_t r = std::min(255u, ((c >> 16) & 255u) * 255u / a);
-        const uint32_t g = std::min(255u, ((c >> 8) & 255u) * 255u / a);
-        const uint32_t b = std::min(255u, (c & 255u) * 255u / a);
-        straight[i] = a << 24 | r << 16 | g << 8 | b;
-      }
-      gl_->vr_set_image(2, straight.data(), Menu::W, Menu::H, true);
-    }
+    if (menu) upload_vr_menu();
     constexpr did::Viewport FLAT_VP{319, 199, 160, 100};
     for (int i = 0; i < 2; ++i) {
       const vr::EyeView& eye = vr_head_.eye[i];
@@ -417,7 +415,7 @@ bool Frontend::draw_vr(double later, bool& rendered) {
       } else {
         gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, FLAT_VP, 0.8f, false, 1.2f);
       }
-      if (menu) gl_->vr_screen_eye(2, eye, vr_head_.head_from_seat, FLAT_VP, 0.65f, true, 1.0f);
+      if (menu) draw_vr_menu(eye);
       vr_.end_eye(i);
     }
     moving = native && native_.smooth();
@@ -437,21 +435,74 @@ pilot_card::Frame Frontend::picture_frame() const {
   return pilot_card::place(w, h, VIEW_W, VIEW_H);
 }
 
-void Frontend::draw_help(const pilot_card::Frame& frame) {
-  help_px_.assign(size_t(frame.w) * size_t(frame.h), 0);
-  pilot_card::draw(help_px_.data(), frame.w, frame.h, frame.game, prompts_for(pad_));
+float Frontend::picture_scale(const pilot_card::Frame& frame) const {
+  int w = frame.w, h = frame.h;
+  if (gl_) SDL_GetWindowSizeInPixels(win_, &w, &h);
+  else if (ren_) SDL_GetRenderOutputSize(ren_, &w, &h);
+  return std::clamp(std::min(float(w) / float(frame.w), float(h) / float(frame.h)), 0.1f, 2.5f);
 }
 
-bool Frontend::upload_help(const pilot_card::Frame& frame) {
-  if (!help_tex_ || help_w_ != frame.w || help_h_ != frame.h) {
-    if (help_tex_) SDL_DestroyTexture(help_tex_);
-    help_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, frame.w, frame.h);
-    if (!help_tex_) return sdl_error("SDL_CreateTexture");
-    SDL_SetTextureBlendMode(help_tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-    help_w_ = frame.w;
-    help_h_ = frame.h;
+pilot_card::Pad Frontend::prompts() const {
+  pilot_card::Pad pad = prompts_for(pad_);
+  pad.look = gl_ && !vr_on_ && settings_.native && settings_.cockpit;
+  return pad;
+}
+
+bool Frontend::draw_help(const pilot_card::Frame& frame) {
+  const HelpKey key{frame, prompts(), picture_scale(frame)};
+  if (key == help_key_) return false;
+  help_key_ = key;
+  help_.reset(float(frame.w), float(frame.h), key.scale);
+  pilot_card::draw(help_, frame.w, frame.h, frame.game, key.pad);
+  return true;
+}
+
+void Frontend::upload_vr_menu() {
+  auto set = [this](int slot, const ui::Canvas& c) {
+    gl_->vr_set_image(slot, c.pixels().data(), c.w(), c.h(), GlView::Alpha::Panel);
+  };
+  set(VR_MENU, menu_.draw(VR_PANEL_SCALE));
+  const HelpKey key{{}, prompts(), VR_PANEL_SCALE};
+  if (key == vr_help_key_) return;
+  vr_help_key_ = key;
+  ui::Canvas canvas;
+  using namespace pilot_card;
+  for (const bool flight : {true, false}) {
+    canvas.reset(COLUMN_W, COLUMN_H, VR_PANEL_SCALE);
+    column(canvas, {0, 0, COLUMN_W, COLUMN_H}, key.pad, flight);
+    set(flight ? VR_FLIGHT : VR_SYSTEMS, canvas);
   }
-  SDL_UpdateTexture(help_tex_, nullptr, help_px_.data(), frame.w * 4);
+  canvas.reset(BRIEF_W, BRIEF_H, VR_PANEL_SCALE);
+  brief(canvas, {0, 0, BRIEF_W, BRIEF_H}, key.pad);
+  set(VR_BRIEF, canvas);
+}
+
+void Frontend::draw_vr_menu(const vr::EyeView& eye) {
+  // In front of the hybrid cockpit's panel too: nearer and smaller, so that it looks
+  // the same size.
+  const bool hybrid = !vr_3d_cockpit_ && vr_cockpit_distance_ > 0.f;
+  const double k = hybrid ? std::min(1.0, 0.9 * double(vr_cockpit_distance_) / VR_MENU_DISTANCE) : 1.0;
+  const double unit = VR_UNIT * k, distance = VR_MENU_DISTANCE * k;
+  auto panel = [&](int slot, double yaw, double pitch, double w, double h) {
+    gl_->vr_panel_eye(slot, eye, vr_head_.head_from_seat, vr::facing_quad(yaw, pitch, distance, w * unit, h * unit));
+  };
+  panel(VR_BRIEF, 0, VR_BRIEF_PITCH, pilot_card::BRIEF_W, pilot_card::BRIEF_H);
+  panel(VR_FLIGHT, -VR_COLUMN_YAW, VR_MENU_PITCH, pilot_card::COLUMN_W, pilot_card::COLUMN_H);
+  panel(VR_SYSTEMS, VR_COLUMN_YAW, VR_MENU_PITCH, pilot_card::COLUMN_W, pilot_card::COLUMN_H);
+  panel(VR_MENU, 0, VR_MENU_PITCH, Menu::W, Menu::H);
+}
+
+bool Frontend::upload(SDL_Texture*& texture, const ui::Canvas& canvas) {
+  if (texture && (texture->w != canvas.w() || texture->h != canvas.h())) {
+    SDL_DestroyTexture(texture);
+    texture = nullptr;
+  }
+  if (!texture) {
+    texture = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, canvas.w(), canvas.h());
+    if (!texture) return sdl_error("SDL_CreateTexture");
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+  }
+  SDL_UpdateTexture(texture, nullptr, canvas.pixels().data(), canvas.w() * 4);
   return true;
 }
 
@@ -480,12 +531,10 @@ bool Frontend::present(double later) {
   const SDL_FRect game{float(frame.game.x), float(frame.game.y), float(frame.game.w), float(frame.game.h)};
   SDL_RenderTexture(ren_, native ? native : tex_, nullptr, menu ? &game : nullptr);
   if (menu) {
-    const auto& drawn = menu_.draw();
-    draw_help(frame);
-    if (upload_help(frame)) SDL_RenderTexture(ren_, help_tex_, nullptr, nullptr);
-    SDL_UpdateTexture(menu_tex_, nullptr, drawn.data(), Menu::W * 4);
+    if (draw_help(frame) || !help_tex_) upload(help_tex_, help_);
+    if (help_tex_) SDL_RenderTexture(ren_, help_tex_, nullptr, nullptr);
     const SDL_FRect at = menu_on(frame.game);
-    SDL_RenderTexture(ren_, menu_tex_, nullptr, &at);
+    if (upload(menu_tex_, menu_.draw(help_.scale() * at.h / float(Menu::H)))) SDL_RenderTexture(ren_, menu_tex_, nullptr, &at);
   }
   SDL_RenderPresent(ren_);
   return false;
@@ -571,16 +620,33 @@ void Frontend::open_menu() {
     release_all();
     if (audio_) SDL_ClearAudioStream(audio_);
   }
+  menu_.push(main_page());
+}
+
+MenuPage Frontend::main_page() {
   MenuPage page{"F-29 RETALIATOR", {}};
   page.items.push_back({.text = "Continue", .select = [this] { menu_.close(); }});
   page.items.push_back({.text = "Save...", .select = [this] { open_slots(true); }});
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
-  if (!vr_on_) page.items.push_back(choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}}));
+  if (!vr_on_) {
+    MenuItem scenes = choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}});
+    // The choices below it come and go.
+    scenes.change = [this, change = scenes.change, at = int(page.items.size())](int step) {
+      change(step);
+      const std::string message = menu_.message;
+      MenuPage again = main_page();
+      again.at = at;
+      menu_.replace(std::move(again));
+      menu_.message = message;
+    };
+    page.items.push_back(std::move(scenes));
+  }
   if (settings_.native || vr_on_) {
     page.items.push_back(choice("  Motion", settings_.smooth, {{0, "original steps"}, {1, "smooth"}}));
     page.items.push_back(choice("  View distance", settings_.distance, {{1, "original"}, {2, "2x"}, {4, "4x"}, {8, "8x"}}));
+    if (gl_ && !vr_on_) page.items.push_back(choice("  Cockpit", settings_.cockpit, {{0, "original"}, {1, "3D"}}));
   }
   if (vr_on_) {
     page.items.push_back({
@@ -623,7 +689,7 @@ void Frontend::open_menu() {
   page.items.push_back(choice("Pixels", settings_.filter, {{0, "sharp"}, {1, "smoothed"}}));
   if (win_) page.items.push_back({.text = "Full screen on / off", .select = [this] { toggle_fullscreen(); }});
   page.items.push_back({.text = "Quit", .select = [this] { quit_ = true; }});
-  menu_.push(std::move(page));
+  return page;
 }
 
 void Frontend::open_controls() {
@@ -654,6 +720,7 @@ void Frontend::open_controls() {
   line("HUD", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_NORTH) + ", H"; });
   plain("Outside views", "F5, F6, F9, F10, 4");
   plain("Ahead, look up, missile", "6, 7, 5");
+  if (prompts().look) plain("Look around (hold)", "right mouse, left trigger");
   plain("Pause, eject", "P, Escape twice");
   plain("End on the runway", "Q");
   plain("Joystick, mouse, keys", "J, M, K");
@@ -797,6 +864,7 @@ void Frontend::set_grab(bool on) {
 
 void Frontend::release_all() {
   input_.release_all();
+  look_mouse_ = look_pad_ = false;
   set_grab(false);
 }
 
@@ -807,7 +875,7 @@ void Frontend::poll_events() {
       case SDL_EVENT_QUIT: quit_ = true; break;
       case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: key_event(e.key); break;
       case SDL_EVENT_WINDOW_FOCUS_LOST: release_all(); break;
-      case SDL_EVENT_MOUSE_MOTION: if (grab_) move_mouse(e.motion.xrel, e.motion.yrel); break;
+      case SDL_EVENT_MOUSE_MOTION: if (grab_ || look_mouse_) move_mouse(e.motion.xrel, e.motion.yrel); break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: mouse_event(e.button); break;
       default: pad_event(e); break;
     }
@@ -836,13 +904,38 @@ void Frontend::key_event(const SDL_KeyboardEvent& e) {
 
 void Frontend::mouse_event(const SDL_MouseButtonEvent& e) {
   if (menu_.open()) return;
+  // The game itself uses the right button only where there is no cockpit.
+  if (e.button == SDL_BUTTON_RIGHT && (e.down ? cockpit_on() : look_mouse_)) { look_mouse_ = e.down; return; }
   if (!grab_) { if (e.down && e.button == SDL_BUTTON_LEFT) set_grab(true); return; }
   if (e.button == SDL_BUTTON_LEFT) m_.mouse_button(0, e.down);
   if (e.button == SDL_BUTTON_RIGHT) m_.mouse_button(1, e.down);
 }
 
+bool Frontend::update_look() {
+  const Uint64 now = SDL_GetTicksNS();
+  const float seconds = std::min(float(double(now - look_at_) * 1e-9), 0.1f);
+  look_at_ = now;
+  if (!cockpit_shown_) look_mouse_ = look_pad_ = false;
+  if (!look_mouse_ && !look_fixed_) {
+    const float follow = 1 - std::exp(-10 * seconds);
+    for (int i = 0; i < 2; ++i) {
+      const float to = look_pad_ ? look_stick_[i] : 0;
+      look_[i] += (to - look_[i]) * follow;
+      if (std::abs(look_[i] - to) < 0.02f) look_[i] = to;
+    }
+  }
+  look_[0] = std::clamp(look_[0], -160.f, 160.f);
+  look_[1] = std::clamp(look_[1], -75.f, 85.f);
+  return cockpit_shown_ && (look_mouse_ || look_pad_ || look_[0] != 0 || look_[1] != 0);
+}
+
 // Window coordinates to mouse counts, keeping the fraction.
 void Frontend::move_mouse(float dx, float dy) {
+  if (look_mouse_) {
+    look_[0] += dx * 0.2f;
+    look_[1] -= dy * 0.2f;
+    return;
+  }
   int w = 1, h = 1;
   SDL_GetWindowSize(win_, &w, &h);
   const double f = COUNTS_PER_PIXEL * 320.0 / std::max(1, std::min(w, h * VIEW_W / VIEW_H));
@@ -868,6 +961,7 @@ void Frontend::pad_event(const SDL_Event& e) {
     case SDL_EVENT_GAMEPAD_REMOVED: {
       if (!pad_ || e.gdevice.which != SDL_GetGamepadID(pad_)) break;
       input_.release_buttons();
+      look_pad_ = false;
       SDL_CloseGamepad(pad_);
       pad_ = nullptr;
       int n = 0;
@@ -907,7 +1001,16 @@ void Frontend::poll_pad() {
   auto axis = [this](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(pad_, a)); };
   const int x = axis(SDL_GAMEPAD_AXIS_LEFTX), y = axis(SDL_GAMEPAD_AXIS_LEFTY);
   if (!menu_.open()) {
-    input_.axes(x, y, axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY),
+    const int rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
+    int ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    look_pad_ = cockpit_on() && axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > (look_pad_ ? 8000 : 14000);
+    if (look_pad_) {  // the right stick is the head, not the throttle
+      auto angle = [](int v, float most) { return std::abs(v) < 6000 ? 0.f : float(v) / 32768 * most; };
+      look_stick_[0] = angle(rx, 150);
+      look_stick_[1] = angle(-ry, 70);
+      ry = 0;
+    }
+    input_.axes(x, y, rx, ry,
                 axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
     return;
   }
@@ -998,6 +1101,10 @@ bool Frontend::script_event(const ScriptEvent& e) {
     });
     apply_settings();
     return known;
+  } else if (e.cmd == "look") {
+    look_[0] = float(num(0));
+    look_[1] = float(num(1));
+    look_fixed_ = true;
   } else if (e.cmd == "ram") {
     std::ofstream out(arg(0), std::ios::binary);
     out.write(reinterpret_cast<const char*>(m_.ram), std::streamsize(m_.ram_size));
