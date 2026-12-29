@@ -1,21 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Full 3D cockpit interior, three-plate live instrument panel, animated flight
-// controls, and live exterior airframe shell extracted from F-29's RAM.
+// Full 3D cockpit interior, three-plate live instrument panel and animated flight
+// controls. The airframe around it is in vr_airframe.hpp.
 //
 // Seat coordinates are in metres: x left, y up, z forward; pilot eye at origin.
 #pragma once
 
 #include "did/frame.hpp"
-#include "did/scene.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
-#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace vr {
@@ -179,6 +178,41 @@ inline Cockpit moving_controls(did::Controls state) {
     mesh.box(white, {x - .018f, -.2925f, tz - .003f}, {x + .018f, -.2915f, tz + .003f});
   }
 
+  // Gear, flap and brake levers outboard of the throttles: forward and up is
+  // off, pulled back is on. Their lamps are on the panel ahead of them.
+  auto lever = [&](float z, float state, unsigned paint, bool wheel) {
+    const float a = .50f - 1.05f * state, c = std::cos(a), s = std::sin(a);
+    constexpr float x = .500f, y = -.432f;
+    // Across the lever, along it from the pivot, and in front of it.
+    auto at = [&](float dx, float up, float dz) -> Cockpit::Point {
+      return {x + dx, y + up * c - dz * s, z + up * s + dz * c};
+    };
+    auto stem = [&](float up) -> std::array<Cockpit::Point, 4> {
+      return {{at(-.004f, up, -.004f), at(.004f, up, -.004f), at(.004f, up, .004f), at(-.004f, up, .004f)}};
+    };
+    mesh.loft<4>(light, {stem(0), stem(.070f)});
+    if (wheel) {
+      auto disc = [&](float dx, float radius) {
+        std::array<Cockpit::Point, 8> p;
+        for (int i = 0; i < 8; ++i) {
+          const float t = (float(i) + .5f) * PI_F / 4;
+          p[size_t(i)] = at(dx, .082f + radius * std::sin(t), radius * std::cos(t));
+        }
+        return p;
+      };
+      mesh.loft<8>(paint, {disc(-.011f, .016f), disc(-.007f, .021f), disc(.007f, .021f), disc(.011f, .016f)});
+      mesh.loft<8>(dark, {disc(-.0125f, .008f), disc(.0125f, .008f)});
+    } else {
+      auto grip = [&](float up, float w, float d) -> std::array<Cockpit::Point, 4> {
+        return {{at(-w, up, -d), at(w, up, -d), at(w, up, d), at(-w, up, d)}};
+      };
+      mesh.loft<4>(paint, {grip(.062f, .010f, .007f), grip(.068f, .012f, .009f), grip(.088f, .012f, .009f), grip(.094f, .010f, .007f)});
+    }
+  };
+  lever(.31f, state.gear, light, true);
+  lever(.19f, state.flaps, mid, false);
+  lever(.07f, state.brakes, amber, false);
+
   // Footwell rudder pedals.
   for (float s : {-1.f, 1.f}) {
     const float x = s * .15f, front = .58f;
@@ -193,13 +227,15 @@ inline Cockpit moving_controls(did::Controls state) {
       const float y = float(i) * .042f;
       mesh.loft<4>(dark, {plate(y - .008f, .040f, -.010f), plate(y + .008f, .040f, -.010f)});
     }
-    mesh.block(dark, {x - .012f, -.72f, front + .015f}, {x + .012f, -.69f, .84f});
+    mesh.block(dark, {x - .012f, -.72f, front + .015f}, {x + .012f, -.69f, .81f});
   }
   return mesh;
 }
 
 struct CockpitInterior : Cockpit {
   static constexpr float width = .53f, rear = -.78f;
+  static constexpr float rear_end = rear - .12f, rail_front = .90f;
+  static constexpr float front = .82f;  // of the footwell; the opening of the F-29 ends at .84
 
   static Point sill(float s, float x, float z, float dy = 0) {
     return {s * x, -.25f + (z - rear) * .042f + dy, z};
@@ -207,18 +243,17 @@ struct CockpitInterior : Cockpit {
 
   void tub() {
     using namespace cockpit_paint;
-    box(black, {-width, -1.02f, rear}, {width, -1.f, 1.f});
-    box(black, {-width, -1.f, .86f}, {width, -.36f, .88f});
-    block(dark, {-width, -1.f, rear - .12f}, {width, -.25f, rear});
+    box(black, {-width, -1.02f, rear}, {width, -1.f, front});
+    box(black, {-width, -1.f, front - .02f}, {width, -.20f, front});
+    block(dark, {-.545f, -1.02f, rear_end}, {.545f, -.25f, rear});
     for (float s : {-1.f, 1.f}) {
       const unsigned wall = shade(dark, .72f);
-      quad(wall, {s * width, -1.f, rear}, sill(s, width, rear), sill(s, width, .70f), {s * width, -1.f, .70f});
-      quad(wall, {s * width, -1.f, .70f}, sill(s, width, .70f), {s * width, -.34f, .87f}, {s * width, -1.f, .87f});
+      quad(wall, {s * width, -1.f, rear}, sill(s, width, rear), sill(s, width, front), {s * width, -1.f, front});
       // Beveled canopy sill rail (inspired by F-29's F3/F4 side cockpit views).
       auto rail = [&](float z) -> std::array<Point, 4> {
         return {{sill(s, .510f, z, -.032f), sill(s, .510f, z), sill(s, .585f, z), sill(s, .585f, z, -.032f)}};
       };
-      loft<4>(light, {rail(rear - .12f), rail(.74f)});
+      loft<4>(light, {rail(rear_end), rail(rail_front)});
       // Hazard stripe bar on the aft sill, matching view_f3 / view_f4.
       for (int k = 0; k < 5; ++k) {
         const float z0 = -.62f + .040f * float(k);
@@ -257,6 +292,12 @@ struct CockpitInterior : Cockpit {
     if (s < 0) return;
     // Left throttle quadrant track with idle, military, and afterburner marks.
     block(mid, {.300f, -.44f, -.06f}, {.470f, -.425f, .37f});
+    // Slots of the gear, flap and brake levers.
+    block(mid, {.478f, -.44f, .01f}, {.522f, -.432f, .385f});
+    for (float z : {.07f, .19f, .31f}) {
+      box(black, {.493f, -.432f, z - .040f}, {.507f, -.431f, z + .040f});
+      for (float dz : {-.044f, .044f}) box(white, {.483f, -.432f, z + dz - .0015f}, {.489f, -.431f, z + dz + .0015f});
+    }
     for (float x : {.355f, .415f}) box(black, {x - .010f, -.425f, -.03f}, {x + .010f, -.424f, .35f});
     for (float power : {0.f, .5f, 1.f, 1.15f}) {
       const float z = .06f + .24f * power;
@@ -267,14 +308,25 @@ struct CockpitInterior : Cockpit {
   void canopy() {
     using namespace cockpit_paint;
     constexpr int steps = 20;
-    constexpr float base = -.19f, front = .73f;
+    constexpr float base = -.19f, bow = .73f;
     auto arc = [](int i, float r, float dz) -> Point {
       const float a = float(i) * PI_F / steps;
-      return {width * r * std::cos(a), base + .62f * r * std::sin(a), front - .26f * std::sin(a) + dz};
+      return {width * r * std::cos(a), base + .62f * r * std::sin(a), bow - .26f * std::sin(a) + dz};
     };
     for (int i = 0; i < steps; ++i) {
       auto section = [&](int j) -> std::array<Point, 4> {
         return {{arc(j, 1.f, .035f), arc(j, 1.f, 0), arc(j, 1.06f, 0), arc(j, 1.06f, .035f)}};
+      };
+      loft<4>(mid, {section(i), section(i + 1)});
+    }
+    // Rear frame of the canopy, behind the headrest.
+    auto hoop = [](int i, float r, float dz) -> Point {
+      const float a = float(i) * PI_F / steps;
+      return {width * r * std::cos(a), -.27f + .50f * r * std::sin(a), -.84f - .10f * std::sin(a) + dz};
+    };
+    for (int i = 0; i < steps; ++i) {
+      auto section = [&](int j) -> std::array<Point, 4> {
+        return {{hoop(j, 1.f, .03f), hoop(j, 1.f, -.03f), hoop(j, 1.08f, -.03f), hoop(j, 1.08f, .03f)}};
       };
       loft<4>(mid, {section(i), section(i + 1)});
     }
@@ -288,6 +340,20 @@ struct CockpitInterior : Cockpit {
     loft<8>(olive, {octagon(0, -.68f, -.47f, .22f, .07f, .8f), octagon(0, -.16f, -.52f, .20f, .06f, .8f)});
     loft<8>(dark, {octagon(0, -.16f, -.53f, .12f, .06f, .7f), octagon(0, .05f, -.54f, .11f, .05f, .7f)});
     block(dark, {-.25f, -1.f, rear}, {.25f, -.14f, -.59f});
+    // Headrest pad and wings, harness with its buckle, and seat side rails.
+    block(olive, {-.085f, -.09f, -.485f}, {.085f, .03f, -.470f});
+    constexpr unsigned webbing = 0x8c8266;
+    for (float s : {-1.f, 1.f}) {
+      block(dark, {s * .115f, -.13f, -.57f}, {s * .150f, .04f, -.455f});
+      auto strap = [&](float x, float y, float z) -> std::array<Point, 4> {
+        return {{{s * x - .022f, y, z}, {s * x + .022f, y, z}, {s * x + .022f, y, z + .008f}, {s * x - .022f, y, z + .008f}}};
+      };
+      loft<4>(webbing, {strap(.075f, -.150f, -.470f), strap(.085f, -.300f, -.440f), strap(.060f, -.600f, -.396f)});
+      block(light, {s * .085f - .026f, -.330f, -.440f}, {s * .085f + .026f, -.295f, -.424f});
+      block(mid, {s * .232f, -.70f, -.44f}, {s * .252f, -.60f, .12f});
+    }
+    block(webbing, {-.19f, -.622f, -.235f}, {.19f, -.613f, -.190f});
+    block(light, {-.035f, -.618f, -.245f}, {.035f, -.604f, -.180f});
     // Ejection pull handle between the knees.
     block(amber, {-.042f, -.62f, .13f}, {.042f, -.60f, .16f});
     // Rubber boot at the foot of the stick.
@@ -310,7 +376,29 @@ struct F29Panel : CockpitInterior {
 
   static constexpr float pitch = .0033f, row_pitch = .0033f;  // matches FOCAL=256 (square angular px)
   static constexpr float hinge = 50, top = 110, bottom = 200;  // hinges at x=110 and x=210, between center and wings
-  static constexpr float edge_left = -4, edge_right = 324;
+  static constexpr float edge_left = -9, edge_right = 329;  // reach the side walls
+
+  static constexpr float edge_top = top + 14.f * (14.f - edge_left) / 30.f;  // under the glareshield
+
+  // Where the glareshield is bent; its ends are inside the canopy rails.
+  struct Station { float x, y; };
+  static constexpr Station stations[] = {{-16, top + 14}, {14, top}, {160.f - hinge, top},
+                                         {160.f + hinge, top}, {306, top}, {336, top + 14}};
+  static Point glareshield_front(Station s) {
+    const float x = position(s.x, s.y - 3.5f, 0).x;
+    return {x, -.20f, 1.02f - .24f * std::abs(x)};
+  }
+
+  // The closed outer edge of the cockpit: around the glareshield and along the
+  // rails. What joins the cockpit to the fuselage starts here (vr_airframe.hpp).
+  static std::vector<Point> outer_edge() {
+    std::vector<Point> ring;
+    for (const Station& s : stations) ring.push_back(glareshield_front(s));  // from left to right
+    for (auto [s, z] : {std::pair{-1.f, rail_front - .015f}, {-1.f, 0.f}, {-1.f, rear_end + .01f},
+                        {1.f, rear_end + .01f}, {1.f, 0.f}, {1.f, rail_front - .015f}})
+      ring.push_back(sill(s, .572f, z, -.016f));
+    return ring;
+  }
 
   static Point position(float x, float y, float relief) {
     constexpr float tilt = .28f, fold = .36f;
@@ -336,25 +424,28 @@ struct F29Panel : CockpitInterior {
     glareshield();
 
     // Three multi-function displays (Left: Display 1, Center: Display 2, Right: Display 3).
-    mfd({31, 143, 97, 198}, 0, true, false);
-    mfd({125, 143, 195, 198}, 0, true, true);
-    mfd({223, 143, 289, 198}, 0, false, true);
+    mfd({32, 143, 97, 198}, 0, false, true);
+    mfd({126, 143, 195, 198}, 0, true, true);
+    mfd({224, 143, 289, 198}, 0, false, true);
 
     // Upper left wing: STALL lamp, Power/Fuel bar gauges, ARM lamp.
     instrument({31, 112, 56, 126}, 0, 2.f);
     instrument({59, 112, 89, 128}, 0, 2.f);
-    instrument({91, 112, 107, 135}, 0, 2.5f);
-    instrument({8, 141, 29, 152}, 0, 1.5f);
+    instrument({92, 113, 108, 135}, 0, 2.5f);
+    instrument({0, 141, 29, 152}, -4, 1.5f);
+    // Below it the GEAR, FLAP and BRKS lamps, which the game draws only when they are lit.
+    instrument({0, 153, 22, 198}, 0, 2.f);
 
     // Center upper console: 6 warning annunciators (FUE/ENG/ALT/RD/WEP/COM) + message strip.
     instrument({112, 116, 207, 127}, 0, 2.2f);
     instrument({116, 131, 204, 140}, 0, 1.8f);
 
     // Upper right wing: right status box, round convex RWR scope, THREAT lamp, RUN lamp.
-    instrument({211, 112, 224, 137}, 0, 2.5f);
+    instrument({212, 112, 224, 136}, 0, 2.5f);
     rwr_scope();
     instrument({256, 112, 289, 128}, 0, 2.f);
-    instrument({294, 141, 319, 152}, 0, 1.5f);
+    instrument({296, 141, 319, 152}, 4, 1.5f);
+    guarded_switch();
 
     hud_combiner();
   }
@@ -378,22 +469,34 @@ private:
     const Point behind = position(160, 155, -100);
     // Left angled wing, center plate, right angled wing.
     facet(panel, behind, {position(l, top, 0), position(l, bottom, 0), position(edge_left, bottom, 0),
-                          position(edge_left, top + 14, 0), position(14, top, 0)});
+                          position(edge_left, edge_top, 0), position(14, top, 0)});
     facet(panel, behind, {position(l, top, 0), position(r, top, 0), position(r, bottom, 0), position(l, bottom, 0)});
     facet(panel, behind, {position(r, top, 0), position(r, bottom, 0), position(edge_right, bottom, 0),
-                          position(edge_right, top + 14, 0), position(306, top, 0)});
+                          position(edge_right, edge_top, 0), position(306, top, 0)});
     // Hazard stripe above the left MFD (matching COCKPIT*.RAW).
     for (int k = 0; k < 6; ++k) {
       const Rect stripe{31.f + 4.5f * float(k), 133.f, 35.f + 4.5f * float(k), 138.f};
       const auto c = stripe.corners(0.6f);
       quad((k & 1) ? black : amber, c[0], c[1], c[2], c[3]);
     }
+    // Seams at the hinges and quarter-turn fasteners.
+    for (float x : {l, r}) {
+      const auto c = Rect{x - .5f, top, x + .5f, bottom - 2.f}.corners(.3f);
+      quad(black, c[0], c[1], c[2], c[3]);
+    }
+    for (auto [x, y] : {std::pair{20.f, 116.f}, {24.f, 135.f}, {107.f, 139.f}, {107.f, 195.f}, {113.5f, 113.f},
+                        {206.5f, 113.f}, {113.5f, 195.f}, {206.5f, 195.f}, {213.f, 139.5f}, {214.f, 195.f},
+                        {300.f, 116.f}, {296.f, 135.f}}) {
+      raised(light, Rect{x, y, x, y}.grow(1.3f), Rect{x, y, x, y}.grow(.9f), .8f);
+      const auto slot = Rect{x - .8f, y - .2f, x + .8f, y + .2f}.corners(.9f);
+      quad(black, slot[0], slot[1], slot[2], slot[3]);
+    }
     // Lower lip and underside running back to the footwell.
     for (auto [a, b] : {std::pair{edge_left, l}, {l, r}, {r, edge_right}}) {
       raised(light, {a, bottom - 2.f, b, bottom}, {a, bottom - 2.f, b, bottom}, 2.f);
       auto under = [](float x) -> Point {
         const Point p = position(x, bottom, 0);
-        return {p.x, -.52f, .87f};
+        return {p.x, -.52f, front - .01f};
       };
       quad(shade(dark, .5f), position(a, bottom, 0), position(b, bottom, 0), under(b), under(a));
     }
@@ -401,14 +504,8 @@ private:
 
   void glareshield() {
     using namespace cockpit_paint;
-    struct Station { float x, y; };
-    constexpr Station stations[] = {{edge_left, top + 14}, {14, top}, {160.f - hinge, top},
-                                    {160.f + hinge, top},  {306, top}, {edge_right, top + 14}};
     auto lip = [](Station s, float rise, float h) { return position(s.x, s.y - rise, h); };
-    auto far = [&](Station s) -> Point {
-      const Point p = lip(s, 3.5f, 0);
-      return {p.x, -.22f + (s.y - top) * -.004f, 1.02f};
-    };
+    auto far = [](Station s) { return glareshield_front(s); };
     const Point below = position(160, 160, -30);
     for (size_t i = 0; i + 1 < std::size(stations); ++i) {
       const Station a = stations[i], b = stations[i + 1];
@@ -416,6 +513,12 @@ private:
       facet(dark, below, {lip(a, 3.5f, 12), lip(b, 3.5f, 12), far(b)});
       facet(dark, below, {lip(a, 3.5f, 12), far(b), far(a)});
       quad(black, lip(a, 0, 12), lip(b, 0, 12), lip(b, 0, 0), lip(a, 0, 0));
+    }
+    // Ends, down into the rails.
+    for (const Station& s : {stations[0], stations[std::size(stations) - 1]}) {
+      const Point a = lip(s, 3.5f, 12), b = far(s), c = lip(s, 0, 0);
+      quad(shade(dark, .8f), a, b, {b.x, -.23f, b.z}, {a.x, -.23f, a.z});
+      quad(shade(dark, .8f), a, c, {c.x, -.23f, c.z}, {a.x, -.23f, a.z});
     }
   }
 
@@ -456,6 +559,21 @@ private:
     }
   }
 
+  // The guarded lever painted below the RUN lamp.
+  void guarded_switch() {
+    using namespace cockpit_paint;
+    const Rect plate{301, 156, 324, 197};
+    raised(mid, plate, plate.grow(-1.f), 1.6f);
+    for (int i = 0; i < 9; ++i) {
+      const float y = 159.f + 4.f * float(i);
+      const auto c = Rect{303.5f, y, 307.f, y + 4.f}.corners(1.8f);
+      quad((i & 1) ? black : amber, c[0], c[1], c[2], c[3]);
+    }
+    raised(dark, {309.5f, 159, 321.5f, 194}, {310.f, 159.5f, 321.f, 193.5f}, 3.f, 1.6f);
+    raised(black, {313.5f, 163, 317.5f, 190}, {313.5f, 163, 317.5f, 190}, 3.2f, 3.f);
+    raised(light, {312.5f, 166, 318.5f, 174}, {313.5f, 167, 317.5f, 173}, 9.f, 3.2f);
+  }
+
   // Circular domed RWR / threat scope on the upper right panel (centre 240, 125).
   void rwr_scope() {
     using namespace cockpit_paint;
@@ -492,7 +610,7 @@ private:
       loft<4>(col, {section(a), section(b)});
     };
     // Reflector base housing on top of the centre glare shield.
-    block(mid, {-.135f, -.200f, .67f}, {.135f, -.165f, .76f});
+    block(mid, {-.135f, -.174f, .67f}, {.135f, -.165f, .76f});
     block(light, {-.115f, -.167f, .685f}, {.115f, -.159f, .745f});
     // Tapered lower mounting struts + rounded-corner combiner rim.
     for (float s : {-1.f, 1.f}) {
@@ -509,61 +627,5 @@ private:
     bar(light, at(-.195f, .175f), at(.195f, .175f), 0, r);
   }
 };
-
-// Extracts the player's own exterior airframe (SWAPFSW.3D or SWAPATF.3D) directly
-// from guest RAM into seat coordinates (metres, x left, y up, z forward).
-// Omits canopy glass styles (6, 15, 23) so the pilot sees cleanly out of the cockpit.
-inline Cockpit build_airframe(const did::Guest& g, uint32_t model_addr, int plane_type,
-                              const std::array<uint32_t, did::FILLS>& colours) {
-  Cockpit shell;
-  if (!model_addr) return shell;
-  try {
-    // Highest-detail mesh is level 5 (offset at model + 4*5 + 2 = model + 22).
-    const uint32_t field = model_addr + 22;
-    const uint32_t mesh = field + 2 + uint32_t(int32_t(g.s16(field)));
-    const int count = g.u16(mesh);
-    if (count <= 0 || count > 512) return shell;
-
-    // Seat alignment in model units (Y down, Z forward): canopy apex is at
-    // (0, -8, 22) on ATF and (0, -8, 18) on FSW. Scale to ~11-12 m wingspan.
-    constexpr float scale = 0.14f;
-    const float seat_y = plane_type ? -6.5f : -6.0f;
-    const float seat_z = plane_type ? 22.0f : 20.0f;
-
-    std::vector<Cockpit::Point> verts(static_cast<size_t>(count));
-    for (int i = 0; i < count; ++i) {
-      const uint32_t v = mesh + 2 + uint32_t(6 * i);
-      const float vx = float(g.s16(v)), vy = float(g.s16(v + 2)), vz = float(g.s16(v + 4));
-      verts[size_t(i)] = {-vx * scale, -(vy - seat_y) * scale, (vz - seat_z) * scale};
-    }
-
-    struct Extractor {
-      const std::vector<Cockpit::Point>& verts;
-      const std::array<uint32_t, did::FILLS>& colours;
-      Cockpit& shell;
-
-      bool turned_away(const int*) const { return false; }  // walk one complete octant
-      void line(int, int, int) {}
-      void circle(int, int, int32_t) {}
-      void polygon(int style, const int* indices, int n) {
-        // Omit canopy glass styles (6, 15, 23) and transparent shadow styles.
-        if (style == 6 || style == 15 || style == 23 || style == 32 || style == 33 || n < 3) return;
-        const unsigned rgb = colours[size_t(style)] & 0xFFFFFFu;
-        for (int i = 2; i < n; ++i) {
-          shell.paint.emplace_back(verts[size_t(indices[0])], rgb);
-          shell.paint.emplace_back(verts[size_t(indices[i - 1])], rgb);
-          shell.paint.emplace_back(verts[size_t(indices[i])], rgb);
-        }
-      }
-    } extractor{verts, colours, shell};
-
-    int budget = did::PROGRAM_LIMIT;
-    // Flags = 0 keeps the landing gear retracted in the airframe shell.
-    did::run_program(g, extractor, mesh + 2 + uint32_t(6 * count), 0, count, budget);
-  } catch (const std::runtime_error&) {
-    shell.paint.clear();
-  }
-  return shell;
-}
 
 }  // namespace vr

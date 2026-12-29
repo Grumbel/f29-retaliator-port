@@ -44,22 +44,37 @@ between the **3D** and **hybrid** cockpit, adjust the hybrid panel distance
   * Three-plate hinged instrument panel (`F29Panel`) with hinges at `x = 110`
     and `x = 210` matching both `COCKPIT.RAW` (F-29 FSW) and `COCKPIT2.RAW`
     (F-22 ATF), sampling all 3 MFDs, warning annunciators, message strip,
-    power/fuel bars, STALL/THREAT/ARM/RUN lamps, and the convex circular RWR
-    scope live from the game's framebuffer.
-  * Tub, beveled sills with hazard stripes and grab handles, ejection seat,
-    side consoles, canopy bow, rounded-top HUD combiner, and animated center
-    stick (`$13410`/`$1340e`) and twin throttles (`$13112`/`$11ae8`).
-  * Live exterior airframe shell (`build_airframe`) extracted directly from the
-    running game's `SWAPFSW.3D` / `SWAPATF.3D` model in RAM (`$12ac2+$2c`),
-    rendered in its own depth pass so the closed fuselage never clips through
-    the interior.
+    power/fuel bars, STALL/THREAT/ARM/RUN lamps, the GEAR/FLAP/BRKS lamps
+    (`x = 0..21`, `y = 153..197`; blank until one is lit), and the convex
+    circular RWR scope live from the game's framebuffer.
+  * Tub, beveled sills with hazard stripes and grab handles, ejection seat with
+    harness, side consoles, canopy frames, rounded-top HUD combiner, and
+    animated center stick (`$13410`/`$1340e`), twin throttles
+    (`$13112`/`$11ae8`), and gear, flap and brake levers (bit 0 of
+    `$12ac2+$38`, `$13126`, `$13122`).
+* **Airframe (`src/vr_airframe.hpp`):** `build_airframe` reads the running
+  game's `SWAPFSW.3D` / `SWAPATF.3D` model from RAM (`$12ac2+$2c`).
+  * A model's program tests from which side it is seen and draws only those
+    faces. `did::every_polygon` follows all branches instead; following only one
+    leaves holes in the fuselage.
+  * The canopy glass is left out. Its outline is joined to the outer edge of the
+    cockpit (`F29Panel::outer_edge`) by one closed strip, so nothing can be seen
+    between them, also when leaning out. Everything shares one depth buffer.
+  * Wings and fins are two polygons in the same place with different colours.
+    They are clockwise from outside; those that face away are drawn second,
+    behind the others.
+  * The hybrid cockpit does not fill the opening: a lid closes the rest, and it is
+    drawn over the airframe.
 
 ## Testing without a headset
 
 * `ctest --test-dir build`: `vr_view` checks OpenXR/seat/F-29 camera math;
   `vr_cockpit` checks panel coverage, RWR dome convexity, perpendicular/square
-  instrument plates, and stick/throttle travel and interpolation.
-* `tests/check_vr.sh DISK [STATE]`: uses `F29_VR_SIM="yaw,pitch,roll[,fov[,size[,ipd_mm]]]"`
+  instrument plates, lever travel and interpolation, and that the airframe has no
+  open edges around the cockpit.
+* `tests/check_vr.sh DISK [STATE]`: uses
+  `F29_VR_SIM="yaw,pitch,roll[,fov[,size[,ipd_mm[,right,up,forward]]]]"`
+  (the last three move the head, in metres)
   with `SDL_VIDEO_DRIVER=offscreen` to verify mono/stereo rendering, collimated
-  HUD zero-disparity, 3D/hybrid panel stereo disparity, stick deflection, and
+  HUD zero-disparity, 3D/hybrid panel stereo disparity, stick deflection, gear and brake lamps, and
   RAM equivalence with headless emulation.

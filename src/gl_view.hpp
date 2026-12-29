@@ -7,6 +7,7 @@
 #pragma once
 
 #include "native_view.hpp"
+#include "vr_airframe.hpp"
 #include "vr_cockpit.hpp"
 #include "vr_math.hpp"
 
@@ -80,6 +81,8 @@ private:
   did::Controls cached_controls_{};
   uint32_t cached_airframe_model_ = 0;
   int cached_plane_type_ = -1;
+  uint16_t cached_airframe_flags_ = 0;
+  bool airframe_modelled_ = false;
   std::array<uint32_t, did::FILLS> cached_airframe_colours_{};
   std::vector<vr::F29Panel::Vertex> instruments_;
   std::vector<float> glass_verts_;

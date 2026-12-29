@@ -9,6 +9,7 @@
 
 #include "vr_math.hpp"
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -26,6 +27,7 @@ public:
     int samples = 4;  // multisampling of the eyes' pictures
     bool stereo = true;
     float ipd = 0.064f;
+    std::array<float, 3> lean{};  // where the simulated head is: right, up, forward in metres
   };
 
   Session();
@@ -63,7 +65,8 @@ private:
   std::unique_ptr<Impl> p_;
 };
 
-// Parse F29_VR_SIM="yaw,pitch,roll[,fov[,size[,ipd_mm]]]" into Options.
+// Parse F29_VR_SIM="yaw,pitch,roll[,fov[,size[,ipd_mm[,right,up,forward]]]]" into
+// Options; the last three move the head, in metres.
 bool parse_sim(const char* spec, Session::Options& opt);
 
 }  // namespace vr

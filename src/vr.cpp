@@ -612,9 +612,10 @@ Session::Step Session::begin_frame(HeadView& head) {
       pose[i] = math::from_angles(double(s.opt.yaw) * k, double(s.opt.pitch) * k, double(s.opt.roll) * k);
       fov[i][0] = -half, fov[i][1] = half, fov[i][2] = half, fov[i][3] = -half;
       const double side = (i == 0 ? -0.5 : 0.5) * ipd;
-      for (int r = 0; r < 3; ++r) pos[i][r] = pose[i][size_t(r * 3)] * side;
+      const double lean[3] = {double(s.opt.lean[0]), double(s.opt.lean[1]), -double(s.opt.lean[2])};
+      for (int r = 0; r < 3; ++r) pos[i][r] = pose[i][size_t(r * 3)] * side + lean[r];
     }
-    const bool stereo = own ? s.opt.stereo : ipd > 0;
+    const bool stereo = (own ? s.opt.stereo : ipd > 0) || s.opt.lean != std::array<float, 3>{};
     head = math::head_view(pose, fov, size, 0.0, stereo ? pos : nullptr);
     return Step::Render;
   }
@@ -789,7 +790,9 @@ bool parse_sim(const char* spec, Session::Options& opt) {
   if (!spec || !*spec) return false;
   float yaw = 0, pitch = 0, roll = 0, fov = 90, ipd_mm = 64;
   int size = 1024;
-  const int n = std::sscanf(spec, "%f,%f,%f,%f,%d,%f", &yaw, &pitch, &roll, &fov, &size, &ipd_mm);
+  std::array<float, 3> lean{};
+  const int n = std::sscanf(spec, "%f,%f,%f,%f,%d,%f,%f,%f,%f", &yaw, &pitch, &roll, &fov, &size, &ipd_mm,
+                            &lean[0], &lean[1], &lean[2]);
   if (n < 3) return false;
   opt.simulate = true;
   opt.yaw = yaw;
@@ -801,6 +804,7 @@ bool parse_sim(const char* spec, Session::Options& opt) {
     opt.stereo = ipd_mm > 0.f;
     opt.ipd = std::max(0.f, ipd_mm) / 1000.f;
   }
+  if (n >= 9) opt.lean = lean;
   return true;
 }
 

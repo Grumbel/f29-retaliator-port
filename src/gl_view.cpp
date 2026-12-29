@@ -184,6 +184,7 @@ private:
   F(decltype(&::glBlitFramebuffer), BlitFramebuffer) \
   F(decltype(&::glActiveTexture), ActiveTexture) \
   F(decltype(&::glEnable), Enable) F(decltype(&::glDisable), Disable) F(decltype(&::glBlendFunc), BlendFunc) \
+  F(decltype(&::glCullFace), CullFace) F(decltype(&::glPolygonOffset), PolygonOffset) \
   F(decltype(&::glDepthMask), DepthMask) F(decltype(&::glDepthFunc), DepthFunc) \
   F(decltype(&::glViewport), Viewport) F(decltype(&::glClear), Clear) \
   F(decltype(&::glClearColor), ClearColor) F(decltype(&::glDrawArrays), DrawArrays) \
@@ -211,6 +212,7 @@ private:
   F(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) F(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) \
   F(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
   F(void(APIENTRYP)(GLenum), Enable) F(void(APIENTRYP)(GLenum), Disable) F(void(APIENTRYP)(GLenum, GLenum), BlendFunc) \
+  F(void(APIENTRYP)(GLenum), CullFace) F(void(APIENTRYP)(GLfloat, GLfloat), PolygonOffset) \
   F(void(APIENTRYP)(GLboolean), DepthMask) F(void(APIENTRYP)(GLenum), DepthFunc) \
   F(void(APIENTRYP)(GLint, GLint, GLsizei, GLsizei), Viewport) F(void(APIENTRYP)(GLbitfield), Clear) \
   F(void(APIENTRYP)(GLfloat, GLfloat, GLfloat, GLfloat), ClearColor) F(void(APIENTRYP)(GLenum, GLint, GLsizei), DrawArrays) \
@@ -710,11 +712,15 @@ void GlView::vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<f
   const auto colours = view.colours();
   if (frame.player_model &&
       (frame.player_model != cached_airframe_model_ || frame.plane_type != cached_plane_type_ ||
-       colours != cached_airframe_colours_)) {
+       frame.player_flags != cached_airframe_flags_ || colours != cached_airframe_colours_ ||
+       airframe_modelled_ != modelled)) {
     cached_airframe_model_ = frame.player_model;
     cached_plane_type_ = frame.plane_type;
+    cached_airframe_flags_ = frame.player_flags;
     cached_airframe_colours_ = colours;
-    const vr::Cockpit airframe = vr::build_airframe(view.guest(), frame.player_model, frame.plane_type, colours);
+    airframe_modelled_ = modelled;
+    const vr::Airframe airframe = vr::build_airframe(view.guest(), frame.player_model, frame.plane_type,
+                                                     frame.player_flags, colours, !modelled);
     airframe_count_ = upload_mesh(airframe_vbo_, airframe, GL_STATIC_DRAW);
   }
 
@@ -760,14 +766,25 @@ void GlView::vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<f
     gl.DrawArrays(GL_TRIANGLES, 0, count);
   };
 
-  // Pass 1: exterior airframe shell (real SWAPFSW.3D / SWAPATF.3D) in its own depth pass
-  // so the closed fuselage never cuts through the cockpit interior.
+  // Pass 1: the airframe. Thin parts like wings are two polygons in the same place
+  // with different colours; the side that faces the eye wins.
   gl.Uniform4f(gl.GetUniformLocation(cockpit_program_, "u_light"), 0, 0, 0, -1.f);
   gl.Clear(GL_DEPTH_BUFFER_BIT);
-  draw_vbo(airframe_vbo_, airframe_count_);
+  if (frame.player_model) {
+    gl.Enable(GL_CULL_FACE);
+    gl.CullFace(GL_FRONT);  // DID's polygons are clockwise from outside
+    draw_vbo(airframe_vbo_, airframe_count_);
+    gl.CullFace(GL_BACK);
+    gl.Enable(GL_POLYGON_OFFSET_FILL);
+    gl.PolygonOffset(1.f, 4.f);
+    draw_vbo(airframe_vbo_, airframe_count_);
+    gl.Disable(GL_POLYGON_OFFSET_FILL);
+    gl.Disable(GL_CULL_FACE);
+  }
 
-  // Pass 2: cockpit interior tub, 3D instrument panel, and moving controls.
-  gl.Clear(GL_DEPTH_BUFFER_BIT);
+  // Pass 2: cockpit interior tub, 3D instrument panel, and moving controls. The 3D
+  // cockpit fits into the airframe; the hybrid one is drawn over it.
+  if (!modelled) gl.Clear(GL_DEPTH_BUFFER_BIT);
   if (modelled)
     gl.Uniform4f(gl.GetUniformLocation(cockpit_program_, "u_light"), seat_sun[0], seat_sun[1], seat_sun[2], 1.f);
   else

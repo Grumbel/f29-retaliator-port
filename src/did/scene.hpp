@@ -9,6 +9,7 @@
 #include "did/guest.hpp"
 
 #include <array>
+#include <unordered_set>
 #include <vector>
 
 namespace did {
@@ -87,6 +88,50 @@ void run_program(const Guest& g, Backend& out, uint32_t pc, uint16_t flags, int 
 }
 
 constexpr int PROGRAM_LIMIT = 20000;  // commands
+
+// Visits every polygon a model can show with these flags, whichever way it is
+// seen: `polygon(style, vertices, n)`. A program tests which side the camera is
+// on and draws only what can be visible from there, so following it once leaves
+// out faces. The same polygon is usually part of several branches.
+template <class F>
+void every_polygon(const Guest& g, uint32_t program, uint16_t flags, int count, F&& polygon) {
+  std::unordered_set<uint32_t> seen;
+  std::vector<uint32_t> branches{program};
+  std::vector<int> v;
+  while (!branches.empty()) {
+    uint32_t pc = branches.back();
+    branches.pop_back();
+    auto word = [&] { pc += 2; return g.s16(pc - 2); };
+    auto vertex = [&] {
+      const int i = word();
+      if (i < 6 || i % 6 || i / 6 > count) throw std::runtime_error("bad vertex reference");
+      return i / 6 - 1;
+    };
+    for (bool more = true; more && seen.insert(pc).second;) {
+      if (seen.size() > size_t(PROGRAM_LIMIT)) throw std::runtime_error("model program does not end");
+      switch (word()) {
+        case 0x00: more = false; break;
+        case 0x04: { const int d = word(); pc += uint32_t(d); break; }
+        case 0x08: { const int d = word(); branches.push_back(pc + uint32_t(d)); break; }
+        case 0x0C: { const int bit = word(), d = word(); if (!(flags >> (bit & 31) & 1)) pc += uint32_t(d); break; }
+        case 0x10: { const int bit = word(), d = word(); if (flags >> (bit & 31) & 1) pc += uint32_t(d); break; }
+        case 0x14: { pc += 6; const int d = word(); branches.push_back(pc + uint32_t(d)); break; }
+        case 0x18: pc += 2; break;
+        case 0x1C: pc += 6; break;
+        case 0x20: {
+          const int style = word() / 4, n = word();
+          if (n < 3 || n > 48 || style < 0 || style >= FILLS) throw std::runtime_error("bad polygon");
+          v.resize(size_t(n));
+          for (int& i : v) i = vertex();
+          polygon(style, v.data(), n);
+          break;
+        }
+        case 0x24: pc += 8; break;
+        default: throw std::runtime_error("unknown model command");
+      }
+    }
+  }
+}
 
 struct Sprite {
   int words, height, hot_x, hot_y;

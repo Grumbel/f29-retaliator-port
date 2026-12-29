@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Unit tests for F-29's 3D cockpit panel, live instrument glass, and animated controls.
+#include "vr_airframe.hpp"
 #include "vr_cockpit.hpp"
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <tuple>
 
 using namespace vr;
 
@@ -49,9 +52,11 @@ int main() {
   // Lower edge tilts towards the pilot.
   check(depth(160, 190) < depth(160, 120), "panel tilts towards pilot");
 
-  // Verify coverage of all 11 live displays and annunciators on F-29's panel.
+  // Verify coverage of all live displays and annunciators on F-29's panel, with
+  // the GEAR, FLAP and BRKS lamps on the left.
   for (auto [x, y] : {std::pair{44, 118}, {74, 120}, {99, 124}, {160, 121}, {160, 135},
                       {217, 124}, {240, 125}, {272, 120}, {15, 146}, {305, 146},
+                      {1, 158}, {10, 158}, {10, 169}, {10, 180}, {20, 184},
                       {64, 170}, {160, 170}, {256, 170}})
     check(depth(float(x) + .5f, float(y) + .5f) > .4f, "live instrument texel covered");
 
@@ -89,6 +94,74 @@ int main() {
   check(stick(0, 1).x < neutral.x && stick(0, -1).x > neutral.x, "stick roll travel");
   auto lever = [&](float power) { return centre({.power = power}, throttle_mark).z; };
   check(lever(0.f) < lever(0.5f) && lever(0.5f) < lever(1.f) && lever(1.f) < lever(1.15f), "throttle + afterburner travel");
+
+  auto knob = [&](did::Controls controls) {
+    return centre(controls, [](const Cockpit::Painted& v) { return v.p.x > .475f && v.p.y > -.40f; }).z;
+  };
+  check(knob({.gear = 1}) < knob({}) && knob({.flaps = 1}) < knob({}) && knob({.brakes = 1}) < knob({}),
+        "gear, flap and brake lever travel");
+
+  // An aircraft that is only a canopy in a ring of deck plates: vertex 1 is the
+  // top of the glass, 2..5 the opening, 6..9 the outside of the deck. The
+  // left side is drawn only if the first test finds that it is seen.
+  {
+    std::vector<uint8_t> ram(4096);
+    size_t at = 0;
+    auto put = [&](int v) { ram[at] = uint8_t(v >> 8); ram[at + 1] = uint8_t(v); at += 2; };
+    constexpr uint32_t MODEL = 64;
+    at = MODEL + 22;
+    put(0);  // the mesh follows
+    put(9);
+    for (auto [x, y, z] : {std::tuple{0, -9, 20}, {-5, -4, 32}, {5, -4, 32}, {5, -4, 14}, {-5, -4, 14},
+                           {-9, 0, 40}, {9, 0, 40}, {9, 0, 0}, {-9, 0, 0}})
+      put(x), put(y), put(z);
+    auto polygon = [&](int style, std::initializer_list<int> v) {
+      put(0x20), put(style * 4), put(int(v.size()));
+      for (int i : v) put(6 * i);
+    };
+    put(0x0C), put(0), put(14);  // only with the gear down
+    polygon(11, {1, 6, 8, 9});
+    put(0x14), put(6), put(12), put(18), put(14);  // or over the next polygon
+    polygon(11, {2, 5, 9, 6});
+    put(0x04), put(12);
+    polygon(15, {1, 5, 2});
+    polygon(15, {1, 5, 2});
+    polygon(11, {3, 2, 6, 7});
+    polygon(11, {4, 3, 7, 8});
+    polygon(11, {5, 4, 8, 9});
+    for (int i = 0; i < 3; ++i) polygon(15, {1, 2 + i, 3 + i});
+    put(0);
+
+    std::array<uint32_t, did::FILLS> colours{};
+    colours[11] = 0x808080;
+    colours[17] = 0x606060;
+    const did::Guest guest(ram.data(), uint32_t(ram.size()));
+    const auto shell = build_airframe(guest, MODEL, 0, 0, colours);
+    check(build_airframe(guest, MODEL, 0, 1, colours).paint.size() == shell.paint.size() + 6, "gear only when it is down");
+    // Every edge has a polygon on both sides, but for the outside of the deck and the
+    // edge of the cockpit.
+    using Key = std::tuple<float, float, float>;
+    auto key = [](Cockpit::Point p) { return Key{p.x, p.y, p.z}; };
+    std::map<std::pair<Key, Key>, int> uses;
+    check(!shell.paint.empty() && shell.paint.size() % 3 == 0, "airframe triangles");
+    for (size_t i = 0; i + 2 < shell.paint.size(); i += 3)
+      for (size_t k = 0; k < 3; ++k) {
+        const Key a = key(shell.paint[i + k].p), b = key(shell.paint[i + (k + 1) % 3].p);
+        ++uses[{std::min(a, b), std::max(a, b)}];
+      }
+    std::map<Key, int> cockpit;
+    for (const auto& p : F29Panel::outer_edge()) cockpit[key(p)] = 1;
+    int cockpit_edges = 0, deck_edges = 0, holes = 0;
+    for (const auto& [edge, n] : uses) {
+      const auto& [a, b] = edge;
+      if (n == 2) continue;
+      if (n == 1 && cockpit.count(a) && cockpit.count(b)) ++cockpit_edges;
+      else if (n == 1 && std::abs(std::get<0>(a)) > 1.2f && std::abs(std::get<0>(b)) > 1.2f) ++deck_edges;
+      else ++holes;
+    }
+    check(holes == 0, "no holes between cockpit and airframe");
+    check(cockpit_edges == int(cockpit.size()) && deck_edges == 4, "coaming around the whole cockpit");
+  }
 
   // Control interpolation.
   const did::Controls a{.forward = -1, .right = 0.5f, .power = 0.f};

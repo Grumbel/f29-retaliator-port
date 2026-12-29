@@ -67,10 +67,19 @@ cat > "$tmp/stick.txt" <<EOF
 EOF
 timeout 120 env F29_VR_SIM="0,-40,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/stick.txt" "$disk" > "$tmp/stick.log" 2>&1
 
+cat > "$tmp/lamps.txt" <<EOF
+0 load $state
+1 key G
++20 key B
++60 view $tmp/lamps.ppm
++1 quit
+EOF
+timeout 120 env F29_VR_SIM="0,0,0,90,640,0" "$f29" --vr --fast --no-save --script "$tmp/lamps.txt" "$disk" > "$tmp/lamps.log" 2>&1
+
 # VR rendering must not affect guest RAM at all.
 cmp "$tmp/ref.ram" "$tmp/vr.ram"
 
-python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" <<'EOF'
+python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" <<'EOF'
 import sys
 
 def ppm(path):
@@ -86,6 +95,7 @@ _, _, right = ppm(sys.argv[4])
 _, _, up = ppm(sys.argv[5])
 _, _, idle = ppm(sys.argv[6])
 _, _, stick = ppm(sys.argv[7])
+_, _, lamps = ppm(sys.argv[8])
 
 E = 640
 assert (w, h) == (2 * E, E), f"unexpected size {w}x{h}"
@@ -136,6 +146,10 @@ def red_cx(view):
 cx_idle = red_cx(idle)
 cx_stick = red_cx(stick)
 assert cx_stick > cx_idle + 10, f"stick did not deflect right: idle={cx_idle:.1f}, deflected={cx_stick:.1f}"
+
+# 7. GEAR and BRKS light up on the left of the panel, beside the left MFD.
+def lit(view): return sum(max(view(x, y)) > 90 for y in range(475, 575) for x in range(5, 72))
+assert lit(lamps) > lit(mono) + 150, f"no gear and brake lamps: {lit(mono)} -> {lit(lamps)} px"
 
 print(f"VR checks OK: HUD {len(hud_pts)} px at infinity (0 disparity), RWR disp {rwr_disp}px, "
       f"left MFD disp {left_mfd_disp}px, hybrid disp {hyb_disp}px, stick button x={cx_idle:.1f}->{cx_stick:.1f}")

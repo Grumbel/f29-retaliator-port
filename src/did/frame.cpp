@@ -147,6 +147,10 @@ Controls read_controls(const Guest& g) {
   c.right = std::clamp(float(g.s16(0x1340E)) / 10.f, -1.f, 1.f);
   c.power = std::clamp(float(g.u16(0x13112)) / 500.f, 0.f, 1.f);
   if (g.u16(0x11AE8)) c.power = 1.15f;
+  // Bit 0 of the plane's flags; $13126 and $13122 are set by F and B.
+  c.gear = float(g.u16(0x12AC2 + 56) & 1);
+  c.flaps = g.u16(0x13126) ? 1.f : 0.f;
+  c.brakes = g.u16(0x13122) ? 1.f : 0.f;
   return c;
 }
 

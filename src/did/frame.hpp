@@ -26,11 +26,13 @@ struct Controls {
   float forward = 0;  // stick pitch, -1..1 (positive = nose down / forward)
   float right = 0;    // stick roll, -1..1 (positive = right)
   float power = 0;    // throttle 0..1, plus 1.15 for afterburner
+  float gear = 0, flaps = 0, brakes = 0;  // 1 = down / out / on
   bool operator==(const Controls&) const = default;
 };
 
 inline Controls mix(const Controls& a, const Controls& b, float t) {
-  return {std::lerp(a.forward, b.forward, t), std::lerp(a.right, b.right, t), std::lerp(a.power, b.power, t)};
+  return {std::lerp(a.forward, b.forward, t), std::lerp(a.right, b.right, t), std::lerp(a.power, b.power, t),
+          std::lerp(a.gear, b.gear, t),       std::lerp(a.flaps, b.flaps, t), std::lerp(a.brakes, b.brakes, t)};
 }
 
 struct Object {
