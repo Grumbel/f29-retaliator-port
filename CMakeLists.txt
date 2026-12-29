@@ -101,7 +101,7 @@ add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp s
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29rx src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
+add_executable(f29rx src/main.cpp src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
 target_include_directories(f29rx PRIVATE ${SDL3_INCLUDE_DIRS})
 target_compile_options(f29rx PRIVATE -Wall -Wextra)
 target_compile_definitions(f29rx PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")
@@ -111,8 +111,8 @@ if(F29_GLES)
   message(STATUS "OpenGL ES 3.0")
 endif()
 if(WIN32)
-  # A console program, so a missing disk is reported. The GCC runtime linked
-  # in; SDL3.dll still has to sit beside the exe.
+  # A console program, so --help and the log can be read. The GCC runtime
+  # linked in; SDL3.dll still has to sit beside the exe.
   target_compile_definitions(f29rx PRIVATE _WIN32_WINNT=0x0601) # Windows 7 and later
   if(MINGW)
     target_link_options(f29rx PRIVATE -static-libgcc -static-libstdc++ -mconsole)

@@ -15,6 +15,7 @@ from the RoboCop 3 port, which has the same 3D engine.
   `src/disk_store.hpp` (which disk is used, its saved copy), `src/settings.hpp`.
 - `src/ui.hpp` – canvas and colours of the port's menu (`src/menu.hpp`) and help
   (`src/pilot_card.hpp`), drawn at the display's resolution with `src/stroke_font.hpp`.
+- `src/error_window.*`, `src/error_page.hpp` – window that says why the port cannot start.
 - `src/vr*.hpp`, `src/vr.cpp` – OpenXR and the 3D cockpit, also used on a monitor;
   `docs/vr.md`, `tests/check_vr.sh DISK`.
 - `src/did/` – native drawing of the 3D scenes: `scene.hpp` reads them from the

@@ -153,10 +153,11 @@ int main(int argc, char** argv) {
   }
   DiskStore store;
   std::vector<std::vector<uint8_t>> disks;
-  if (!store.open({argv[1]}, "", false, disks)) return 1;
+  std::string error;
+  if (!store.open({argv[1]}, "", false, disks, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
   auto machine = std::make_unique<amiga::Machine>(amiga::Machine::Config{});
   if (!machine->boot(std::move(disks))) return 1;
-  auto error = read_state(argv[2], *machine, store.checksum());
+  error = read_state(argv[2], *machine, store.checksum());
   if (!error.empty()) {
     fprintf(stderr, "%s\n", error.c_str());
     return 1;

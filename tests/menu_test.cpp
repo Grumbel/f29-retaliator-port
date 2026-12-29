@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The menu's pages: an empty one, a list longer than the page, and a picture.
+#include "error_page.hpp"
 #include "menu.hpp"
 
 #include <cstdio>
@@ -47,10 +48,31 @@ int font() {
   return 0;
 }
 
+// Long paths and other alphabets stay on the page, at any size of the window.
+int errors() {
+  ui::Canvas canvas;
+  canvas.reset(400, 200, 1);
+  const std::string path(300, 'm');
+  const auto lines = error_page::wrap(canvas, "a b\n\n" + path + " end", 100);
+  if (lines.size() < 5 || lines[0] != "a b" || !lines[1].empty()) return fail("wrong line breaks");
+  std::string joined;
+  for (const std::string& line : lines) {
+    if (canvas.text_width(line) > 100) return fail("a line is too wide");
+    joined += line;
+  }
+  if (joined.find(path) == std::string::npos) return fail("a cut word lost letters");
+  if (error_page::printable("\xC3\xBC/x\t") != "?/x?") return fail("UTF-8 is not replaced by letter");
+  for (const auto& [w, h] : {std::pair{1024, 600}, {640, 480}, {200, 900}, {1, 1}}) {
+    error_page::draw(canvas, w, h, "TITLE", path, "quit");
+    if (canvas.w() != w || canvas.h() != h) return fail("the error does not fill the window");
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main() {
-  if (font()) return 1;
+  if (font() || errors()) return 1;
   Menu menu;
   menu.push({"LOAD", {}});
   menu.key(Menu::Key::Up);

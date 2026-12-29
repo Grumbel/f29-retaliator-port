@@ -35,7 +35,7 @@
       width: 100% !important; height: 100% !important;
       outline: none;
     }
-    #status { font-size: 0.9rem; opacity: 0.85; min-height: 1.2em; text-align: center; }
+    #status { font-size: 0.9rem; opacity: 0.85; min-height: 1.2em; text-align: center; white-space: pre-line; max-width: 40rem; flex-shrink: 0; }
     #progress {
       width: min(320px, 80vw); height: 6px;
       background: #1c2418; border-radius: 3px; overflow: hidden;
@@ -177,6 +177,13 @@
         } else {
           statusElement.textContent = text;
         }
+      },
+      // Called by the program, such as for a file that is not a disk.
+      cannotStart: function(text) {
+        showPicker();
+        document.getElementById('help').style.display = '';
+        document.getElementById('file').value = '';  // the same name can be chosen again
+        statusElement.textContent = text;
       },
       totalDependencies: 0,
       monitorRunDependencies: function(left) {

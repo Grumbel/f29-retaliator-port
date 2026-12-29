@@ -87,17 +87,32 @@ class DiskStore {
 public:
   static constexpr size_t DISKS = 1;
 
+  // What to do when there is no usable disk.
+  static constexpr const char* HINT =
+#ifdef __EMSCRIPTEN__
+      "Choose an ADF image of F-29 Retaliator, or a ZIP file with one inside. "
+#else
+      "The game's disk is not included. Put an ADF image of F-29 Retaliator, or a ZIP file with one inside, "
+      "in the folder f29rx is started from, or start f29rx with that file. "
+#endif
+      "The version named [cr SKR] is known to work.";
+
+  // False with the reason, for the user to read, in `error`.
   bool open(const std::vector<std::string>& paths, const std::string& save_dir, bool save,
-            std::vector<std::vector<uint8_t>>& disks) {
+            std::vector<std::vector<uint8_t>>& disks, std::string& error) {
     std::vector<amiga::DiskImage> found;
-    std::string error;
     for (const std::string& path : paths)
       if (!amiga::read_disk_images(path, found, error)) {
-        fprintf(stderr, "f29rx: %s: %s\n", path.c_str(), error.c_str());
+        std::error_code ec;
+        const std::filesystem::path full = std::filesystem::canonical(path, ec);  // "." says little
+        error = (ec ? path : full.string()) + ": " + error + "\n\n" + HINT;
         return false;
       }
     disks.assign(DISKS, {});
-    if (!choose(found, disks)) return false;
+    if (!choose(found, disks)) {
+      error = std::string("Several disk images, but none is known to be the game's. Use a single one.\n\n") + HINT;
+      return false;
+    }
     const std::filesystem::path dir = save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
     if (dir.empty()) return true;
     root_ = dir;
@@ -107,7 +122,8 @@ public:
       if (!std::filesystem::exists(paths_[i])) continue;
       std::vector<amiga::DiskImage> saved;
       if (!amiga::read_disk_images(paths_[i].string(), saved, error)) {
-        fprintf(stderr, "f29rx: %s: %s\n", paths_[i].c_str(), error.c_str());
+        error = paths_[i].string() + ": " + error +
+                "\n\nThis is the port's own copy of the disk, with the pilot's log. Without it, f29rx starts with the original.";
         return false;
       }
       disks[i] = std::move(saved[0].data);
@@ -146,10 +162,7 @@ private:
     if (found.size() == DISKS)  // an unknown one: try it
       for (size_t i = 0; i < DISKS; ++i) if (!pick[i]) pick[i] = &found[i];
     for (size_t i = 0; i < DISKS; ++i) {
-      if (!pick[i]) {
-        fprintf(stderr, "f29rx: none of these is known to be the game's disk; give a single one\n");
-        return false;
-      }
+      if (!pick[i]) return false;
       checksum_[i] = crc(*pick[i]);
       disks[i] = pick[i]->data;
       printf("f29rx: disk: %s\n", pick[i]->name.c_str());

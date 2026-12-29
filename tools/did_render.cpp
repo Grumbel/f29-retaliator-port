@@ -306,7 +306,8 @@ int main(int argc, char** argv) {
   }
   DiskStore store;
   std::vector<std::vector<uint8_t>> disks;
-  if (!store.open({disk}, "", false, disks)) return 1;
+  std::string error;
+  if (!store.open({disk}, "", false, disks, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
   int result = 0;
   for (const std::string& state : states) {
     auto machine = std::make_unique<amiga::Machine>(amiga::Machine::Config{});

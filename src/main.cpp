@@ -5,9 +5,14 @@
 // Before every include: SDL otherwise renames main() to SDL_main, which on
 // Windows makes its startup call WinMain.
 #define SDL_MAIN_HANDLED
+#include "error_window.hpp"
 #include "frontend.hpp"
 
 #include <SDL3/SDL_main.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -106,6 +111,20 @@ bool parse_args(int argc, char** argv, Options& opt) {
   return true;
 }
 
+// Also in a window, unless this is a test run, or on the web page.
+int fail(const Options& opt, const std::string& message) {
+  fprintf(stderr, "f29rx: %s\n", message.c_str());
+#ifdef __EMSCRIPTEN__
+  (void)opt;
+  EM_ASM({ Module.cannotStart(UTF8ToString($0)); }, message.c_str());
+#else
+  if (!opt.headless && opt.script.empty() && opt.frames < 0)
+    show_error_window(message, opt.width ? opt.width : Frontend::VIEW_W * opt.scale / 3,
+                      opt.height ? opt.height : Frontend::VIEW_H * opt.scale / 3, opt.fullscreen);
+#endif
+  return 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -116,12 +135,11 @@ int main(int argc, char** argv) {
   }
   DiskStore store;
   std::vector<std::vector<uint8_t>> disks;
-  if (!store.open(opt.disks, opt.save_dir, opt.save, disks)) return 1;
+  std::string error;
+  if (!store.open(opt.disks, opt.save_dir, opt.save, disks, error)) return fail(opt, error);
   auto machine = std::make_unique<amiga::Machine>(opt.machine);
-  if (!machine->boot(std::move(disks))) {
-    fprintf(stderr, "f29rx: this is not a bootable Amiga disk\n");
-    return 1;
-  }
+  if (!machine->boot(std::move(disks)))
+    return fail(opt, std::string("This is not a bootable Amiga disk.\n\n") + DiskStore::HINT);
   Frontend frontend(opt, *machine, store);
   if (!frontend.init()) return 1;
   return frontend.run();

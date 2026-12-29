@@ -24,8 +24,9 @@ or `nix run . -- DISK` in a checkout, or, with SDL3 and zlib installed
     build/f29rx DISK
 
 DISK is an ADF image, a ZIP file with it inside, or a directory. Without it, a
-disk in the current directory is used. `[cr SKR]` is the version that works.
-`[cr QTX]` does not start. `--help` shows all options.
+disk in the current directory is used; if there is none, a window says so.
+`[cr SKR]` is the version that works. `[cr QTX]` does not start. `--help` shows
+all options.
 
 The pilot's log that the game saves and the savestates go to
 `$XDG_DATA_HOME/f29rx` (`~/.local/share/f29rx`), settings to
