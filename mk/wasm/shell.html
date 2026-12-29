@@ -7,7 +7,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>F-29 Retaliator</title>
+  <title>f29rx - F-29 Retaliator</title>
   <style>
     html, body {
       margin: 0; padding: 0; height: 100%;
@@ -48,6 +48,7 @@
       padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.85rem;
     }
     .toolbar button:hover, .toolbar label:hover { background: #314030; }
+    .toolbar[hidden], .toolbar [hidden] { display: none; }
     #file { display: none; }
     #help { font-size: 0.75rem; opacity: 0.7; text-align: center; line-height: 1.5; max-width: 40rem; padding: 0 1rem; }
     kbd {
@@ -123,7 +124,7 @@
       FS.writeFile(path, bytes);
       statusElement.textContent = 'Saving the disk in this browser…';
       FS.syncfs(false, function(err) {
-        if (err) console.warn('f29-retaliator: storing the disk failed', err);
+        if (err) console.warn('f29rx: storing the disk failed', err);
         launch(path);
       });
     }
@@ -139,7 +140,7 @@
       FS.mount(FS.filesystems.IDBFS, {}, '/data');
       Module.addRunDependency('f29-data');
       FS.syncfs(true, function(err) {
-        if (err) console.warn('f29-retaliator: loading saves failed', err);
+        if (err) console.warn('f29rx: loading saves failed', err);
         Module.removeRunDependency('f29-data');
         showPicker();
       });

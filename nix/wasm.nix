@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # The WebAssembly build: the game compiled with Emscripten into a web page
-# (index.html / f29-retaliator.html, f29-retaliator.js, f29-retaliator.wasm).
+# (index.html / f29rx.html, f29rx.js, f29rx.wasm).
 # SDL3 and zlib are built from source so nothing is downloaded during the build.
 # The page asks for the game disk; it is not part of the package. Drawing is
 # WebGL 2, which is OpenGL ES 3.0.
 #
-#   nix build .#f29-retaliator-wasm   the site, in result/
-#   nix run .#f29-retaliator-wasm     serve it locally and open a browser
+#   nix build .#f29rx-wasm   the site, in result/
+#   nix run .#f29rx-wasm     serve it locally and open a browser
 
 { pkgs
 , version
@@ -61,8 +61,8 @@ let
     };
   };
 
-  f29Wasm = pkgs.stdenv.mkDerivation {
-    pname = "f29-retaliator-wasm";
+  f29rxWasm = pkgs.stdenv.mkDerivation {
+    pname = "f29rx-wasm";
     inherit version;
     src = source;
     dontConfigure = true;
@@ -90,7 +90,7 @@ let
     '';
     dontStrip = true;
     meta = {
-      description = "F-29 Retaliator as a web page (WebAssembly)";
+      description = "f29rx, a port of F-29 Retaliator, as a web page (WebAssembly)";
       license = pkgs.lib.licenses.gpl3Plus;
       platforms = pkgs.lib.platforms.linux;
     };
@@ -98,14 +98,14 @@ let
 
   serveApp = {
     type = "app";
-    program = toString (pkgs.writeShellScript "f29-retaliator-wasm-serve" ''
-      export PKG=${f29Wasm}
+    program = toString (pkgs.writeShellScript "f29rx-wasm-serve" ''
+      export PKG=${f29rxWasm}
       export PATH=${pkgs.python3}/bin:${pkgs.xdg-utils}/bin:$PATH
       exec bash ${source}/mk/wasm/scripts/serve.sh "$@"
     '');
-    meta.description = "Serve the WebAssembly build of F-29 Retaliator and open it in a browser";
+    meta.description = "Serve the WebAssembly build of f29rx and open it in a browser";
   };
 
 in {
-  inherit sdl3Wasm f29Wasm serveApp;
+  inherit sdl3Wasm f29rxWasm serveApp;
 }

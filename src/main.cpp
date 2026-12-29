@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// F-29 Retaliator: command line.
+// f29rx: command line.
 // Before every include: SDL otherwise renames main() to SDL_main, which on
 // Windows makes its startup call WinMain.
 #define SDL_MAIN_HANDLED
@@ -23,7 +23,7 @@ namespace {
 
 void usage(FILE* out) {
   fprintf(out,
-          "Usage: f29-retaliator [options] [DISK]\n"
+          "Usage: f29rx [options] [DISK]\n"
           "\n"
           "DISK is the original Amiga disk: an ADF image, a ZIP file with it inside, or a\n"
           "directory. If there are several versions, one that is known to work is used.\n"
@@ -40,7 +40,7 @@ void usage(FILE* out) {
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"
           "  --save-dir DIR       where changes to the disk and savestates are kept\n"
-          "                       (default: $XDG_DATA_HOME/f29-retaliator)\n"
+          "                       (default: $XDG_DATA_HOME/f29rx)\n"
           "  --no-save            discard changes to the disk\n"
           "  --version            print the version and exit\n"
           "\n"
@@ -58,7 +58,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
     std::string a = argv[i];
     auto value = [&]() -> std::string {
       if (i + 1 < argc) return argv[++i];
-      fprintf(stderr, "f29-retaliator: %s needs a value\n", a.c_str());
+      fprintf(stderr, "f29rx: %s needs a value\n", a.c_str());
       std::exit(2);
     };
     auto number = [&]() {
@@ -66,13 +66,13 @@ bool parse_args(int argc, char** argv, Options& opt) {
       char* end = nullptr;
       long n = std::strtol(v.c_str(), &end, 10);
       if (v.empty() || *end || n < 1 || n > 1000000000) {
-        fprintf(stderr, "f29-retaliator: bad number for %s: %s\n", a.c_str(), v.c_str());
+        fprintf(stderr, "f29rx: bad number for %s: %s\n", a.c_str(), v.c_str());
         std::exit(2);
       }
       return int(n);
     };
     if (a == "-h" || a == "--help") { usage(stdout); std::exit(0); }
-    else if (a == "--version") { puts("f29-retaliator " F29_VERSION); std::exit(0); }
+    else if (a == "--version") { puts("f29rx " F29_VERSION); std::exit(0); }
     else if (a == "--ntsc") opt.machine.video = amiga::Video::NTSC;
     else if (a == "--cpu-speed") opt.cpu_speed = std::min(number(), amiga::MAX_CPU_SPEED);
     else if (a == "--disk-speed") opt.machine.disk_speed = number();
@@ -80,7 +80,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
     else if (a == "--size") {
       const std::string v = value();
       if (std::sscanf(v.c_str(), "%dx%d", &opt.width, &opt.height) != 2 || std::min(opt.width, opt.height) < 16 ||
-          std::max(opt.width, opt.height) > 8192) { fprintf(stderr, "f29-retaliator: bad size: %s\n", v.c_str()); return false; }
+          std::max(opt.width, opt.height) > 8192) { fprintf(stderr, "f29rx: bad size: %s\n", v.c_str()); return false; }
     }
     else if (a == "--fullscreen") opt.fullscreen = true;
     else if (a == "--vr") opt.vr = true;
@@ -88,7 +88,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
       const std::string v = value();
       if (v == "3d") opt.vr_3d_cockpit = true;
       else if (v == "hybrid") opt.vr_3d_cockpit = false;
-      else { fprintf(stderr, "f29-retaliator: --vr-cockpit expects 3d or hybrid, got %s\n", v.c_str()); return false; }
+      else { fprintf(stderr, "f29rx: --vr-cockpit expects 3d or hybrid, got %s\n", v.c_str()); return false; }
     }
     else if (a == "--vr-mono") opt.vr_mono = true;
     else if (a == "--save-dir") opt.save_dir = value();
@@ -99,7 +99,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
     else if (a == "--frames") opt.frames = number();
     else if (a == "--wav") opt.wav = value();
     else if (a == "--verbose") opt.machine.verbose = true;
-    else if (a.size() > 1 && a[0] == '-') { fprintf(stderr, "f29-retaliator: unknown option %s\n", a.c_str()); return false; }
+    else if (a.size() > 1 && a[0] == '-') { fprintf(stderr, "f29rx: unknown option %s\n", a.c_str()); return false; }
     else opt.disks.push_back(a);
   }
   if (opt.disks.empty()) opt.disks.push_back(".");
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
   if (!store.open(opt.disks, opt.save_dir, opt.save, disks)) return 1;
   auto machine = std::make_unique<amiga::Machine>(opt.machine);
   if (!machine->boot(std::move(disks))) {
-    fprintf(stderr, "f29-retaliator: this is not a bootable Amiga disk\n");
+    fprintf(stderr, "f29rx: this is not a bootable Amiga disk\n");
     return 1;
   }
   Frontend frontend(opt, *machine, store);

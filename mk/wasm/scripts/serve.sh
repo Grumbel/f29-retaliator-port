@@ -64,9 +64,9 @@ if [ ! -s "$port_file" ]; then
   exit 1
 fi
 port=$(cat "$port_file")
-url="http://127.0.0.1:${port}/f29-retaliator.html?v=$(date +%s)"
+url="http://127.0.0.1:${port}/f29rx.html?v=$(date +%s)"
 
-echo "Serving F-29 Retaliator at $url  (Ctrl-C to stop)"
+echo "Serving f29rx at $url  (Ctrl-C to stop)"
 echo "  Saves for this browser stay with 127.0.0.1:${port}. The disk is chosen in the page."
 
 if [ -n "${BROWSER:-}" ]; then

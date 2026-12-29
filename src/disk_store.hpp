@@ -93,7 +93,7 @@ public:
     std::string error;
     for (const std::string& path : paths)
       if (!amiga::read_disk_images(path, found, error)) {
-        fprintf(stderr, "f29-retaliator: %s: %s\n", path.c_str(), error.c_str());
+        fprintf(stderr, "f29rx: %s: %s\n", path.c_str(), error.c_str());
         return false;
       }
     disks.assign(DISKS, {});
@@ -107,7 +107,7 @@ public:
       if (!std::filesystem::exists(paths_[i])) continue;
       std::vector<amiga::DiskImage> saved;
       if (!amiga::read_disk_images(paths_[i].string(), saved, error)) {
-        fprintf(stderr, "f29-retaliator: %s: %s\n", paths_[i].c_str(), error.c_str());
+        fprintf(stderr, "f29rx: %s: %s\n", paths_[i].c_str(), error.c_str());
         return false;
       }
       disks[i] = std::move(saved[0].data);
@@ -147,12 +147,12 @@ private:
       for (size_t i = 0; i < DISKS; ++i) if (!pick[i]) pick[i] = &found[i];
     for (size_t i = 0; i < DISKS; ++i) {
       if (!pick[i]) {
-        fprintf(stderr, "f29-retaliator: none of these is known to be the game's disk; give a single one\n");
+        fprintf(stderr, "f29rx: none of these is known to be the game's disk; give a single one\n");
         return false;
       }
       checksum_[i] = crc(*pick[i]);
       disks[i] = pick[i]->data;
-      printf("f29-retaliator: disk: %s\n", pick[i]->name.c_str());
+      printf("f29rx: disk: %s\n", pick[i]->name.c_str());
     }
     return true;
   }
@@ -173,7 +173,7 @@ private:
     out.write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size()));
     out.close();
     if (out) std::filesystem::rename(tmp, path, ec);
-    if (!out || ec) fprintf(stderr, "f29-retaliator: cannot save the disk to %s\n", path.c_str());
+    if (!out || ec) fprintf(stderr, "f29rx: cannot save the disk to %s\n", path.c_str());
   }
 
   std::array<std::filesystem::path, DISKS> paths_;

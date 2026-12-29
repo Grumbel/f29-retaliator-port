@@ -1,12 +1,12 @@
 {
   "version": 2,
-  "name": "f29-retaliator.zip",
-  "items": ["F29Retaliator.sh", "f29-retaliator"],
+  "name": "f29rx.zip",
+  "items": ["F29RX.sh", "f29rx"],
   "items_opt": null,
   "attr": {
-    "title": "F-29 Retaliator",
+    "title": "f29rx (F-29 Retaliator)",
     "desc": "Port of the 1990 Amiga game F-29 Retaliator. The original disk is not included: put an ADF or ZIP into the port folder.",
-    "inst": "Copy your game disk (ADF or ZIP) into ports/f29-retaliator/, then start the port. Version @version@.",
+    "inst": "Copy your game disk (ADF or ZIP) into ports/f29rx/, then start the port. Version @version@.",
     "genres": ["simulation", "flight"],
     "porter": ["Ingo Ruhnke"],
     "image": {},

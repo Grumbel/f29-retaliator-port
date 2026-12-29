@@ -1,6 +1,6 @@
-# F-29 Retaliator port
+# f29rx
 
-Goal: port the Amiga game to Linux, first by running the original code on
+Goal: port the Amiga game F-29 Retaliator to Linux, first by running the original code on
 emulated chips, later with native enhancements. The emulator and frontend come
 from the RoboCop 3 port, which has the same 3D engine.
 
@@ -25,6 +25,9 @@ from the RoboCop 3 port, which has the same 3D engine.
   `--fuzz` after changes. `docs/rendering.md` explains the 3D engine.
 - `src/native_view.*` – puts these scenes into the picture of the game; `view` in a
   script writes it.
+- `website/`, `nix/site.nix` – the page at https://f29rx.github.io/. CI
+  (`.github/workflows/`) publishes Windows, R36S and WebAssembly separately on the
+  `continuous` release; `f29rx/f29rx.github.io` only deploys.
 - `docs/game.md` – what is known about the disk and the game code.
 
 Rules:

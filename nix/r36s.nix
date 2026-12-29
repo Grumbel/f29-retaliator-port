@@ -10,9 +10,9 @@
 #
 # The 3D view uses OpenGL ES 3.0. The Mali-G31 provides it.
 #
-#   nix build .#f29-retaliator-r36s                the binary
-#   nix build .#f29-retaliator-r36s-portmaster     a PortMaster port: copy to /roms/ports/
-#   nix build .#f29-retaliator-r36s-portmaster-zip for PortMaster's autoinstall
+#   nix build .#f29rx-r36s                the binary
+#   nix build .#f29rx-r36s-portmaster     a PortMaster port: copy to /roms/ports/
+#   nix build .#f29rx-r36s-portmaster-zip for PortMaster's autoinstall
 
 { pkgs
 , version
@@ -174,7 +174,7 @@ let
   };
 
   r36s = pkgs.stdenv.mkDerivation {
-    pname = "f29-retaliator-r36s";
+    pname = "f29rx-r36s";
     inherit version;
     src = source;
     nativeBuildInputs = [ pkgs.cmake ];
@@ -203,42 +203,42 @@ let
     dontPatchELF = true;
     dontPatchShebangs = true;
     postInstall = ''
-      ${binutils}/bin/${tp}-strip $out/bin/f29-retaliator
+      ${binutils}/bin/${tp}-strip $out/bin/f29rx
     '';
     dontStrip = true;
   };
 
   portmaster = pkgs.stdenvNoCC.mkDerivation {
-    pname = "f29-retaliator-r36s-portmaster";
+    pname = "f29rx-r36s-portmaster";
     inherit version;
     dontUnpack = true;
     dontPatchShebangs = true; # the launcher runs with the device's bash
     dontFixup = true;
     installPhase = ''
-      mkdir -p $out/f29-retaliator/libs
-      install -m755 ${r36s}/bin/f29-retaliator $out/f29-retaliator/f29-retaliator
+      mkdir -p $out/f29rx/libs
+      install -m755 ${r36s}/bin/f29rx $out/f29rx/f29rx
       # CMake installs libSDL3.so and libSDL3.so.0 as symlinks to the
       # versioned file. PortMaster copies onto exFAT, which cannot store
       # a symlink, and the loader looks up the SONAME by name.
-      cp -L ${sdl3}/lib/libSDL3.so.0 $out/f29-retaliator/libs/libSDL3.so.0
-      chmod 755 $out/f29-retaliator/libs/libSDL3.so.0
+      cp -L ${sdl3}/lib/libSDL3.so.0 $out/f29rx/libs/libSDL3.so.0
+      chmod 755 $out/f29rx/libs/libSDL3.so.0
       if find $out -type l | grep -q .; then
         echo "the port contains a symlink; PortMaster cannot install those" >&2
         find $out -type l >&2
         exit 1
       fi
-      cp ${source}/LICENSES/GPL-3.0-or-later.txt $out/f29-retaliator/LICENSE.txt
-      cp ${source}/mk/r36s/F29Retaliator.sh $out/F29Retaliator.sh
-      chmod +x $out/F29Retaliator.sh
+      cp ${source}/LICENSES/GPL-3.0-or-later.txt $out/f29rx/LICENSE.txt
+      cp ${source}/mk/r36s/F29RX.sh $out/F29RX.sh
+      chmod +x $out/F29RX.sh
       substitute ${source}/mk/r36s/port.json $out/port.json --subst-var-by version ${version}
       cp ${source}/mk/r36s/README.md $out/README.md
     '';
   };
 
-  portmasterZip = pkgs.runCommand "f29-retaliator-${version}-r36s-portmaster.zip" { nativeBuildInputs = [ pkgs.zip ]; } ''
+  portmasterZip = pkgs.runCommand "f29rx-${version}-r36s-portmaster.zip" { nativeBuildInputs = [ pkgs.zip ]; } ''
     mkdir -p $out
     cd ${portmaster}
-    zip -r -9 $out/f29-retaliator.zip .
+    zip -r -9 $out/f29rx.zip .
   '';
 
 in {

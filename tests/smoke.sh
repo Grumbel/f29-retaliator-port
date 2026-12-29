@@ -10,7 +10,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 disk=$(realpath "$1")
 out=$(realpath -m "${2:-$(mktemp -d)}")
-f29=$(realpath "${F29:-$here/../build/f29-retaliator}")
+f29=$(realpath "${F29:-$here/../build/f29rx}")
 fail() { echo "FAIL: $*" >&2; exit 1; }
 colors() { tail -c +16 "$1" | xxd -p -c 3 | awk '!seen[$0]++ { ++n } END { print n }'; }
 play() {  # directory, options; the script comes from stdin

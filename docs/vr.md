@@ -3,15 +3,15 @@
 
 # Head-mounted display (`--vr`)
 
-`--vr` renders F-29 Retaliator's native 3D scenes and a full 3D cockpit to an
+`--vr` renders the native 3D scenes and a full 3D cockpit to an
 OpenXR head-mounted display. Look around the aircraft to see the real F-29
 forward-swept wings or F-22 ATF stealth airframe, read the three live MFDs and
 domed RWR scope, or look down to watch the stick and twin throttles move.
 
 ```sh
-f29-retaliator --vr DISK
-f29-retaliator --vr --vr-cockpit hybrid DISK
-f29-retaliator --vr --vr-mono DISK
+f29rx --vr DISK
+f29rx --vr --vr-cockpit hybrid DISK
+f29rx --vr --vr-mono DISK
 ```
 
 Press **Ctrl+R** (or **F12 → Recentre VR view**) to set your current head

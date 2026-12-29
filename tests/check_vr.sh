@@ -13,7 +13,7 @@ if [ "$#" -lt 1 ]; then
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 disk=$(realpath "$1")
-f29=$(realpath "${F29:-$here/../build/f29-retaliator}")
+f29=$(realpath "${F29:-$here/../build/f29rx}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export SDL_VIDEO_DRIVER=offscreen SDL_AUDIODRIVER=dummy XDG_CONFIG_HOME="$tmp/config"

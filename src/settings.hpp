@@ -48,21 +48,31 @@ struct Settings {
   }
 };
 
-// $XDG_<name>_HOME/f29-retaliator, or below the home directory; empty if unknown.
+// The directory for `base`/f29rx. Up to 0.1.0-dev.20 it was called
+// f29-retaliator; that one is renamed, or used as it is if that fails.
+inline std::filesystem::path app_dir(const std::filesystem::path& base) {
+  const std::filesystem::path dir = base / "f29rx", old = base / "f29-retaliator";
+  std::error_code ec;
+  if (std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(old, ec)) return dir;
+  std::filesystem::rename(old, dir, ec);
+  return ec ? old : dir;
+}
+
+// $XDG_<name>_HOME/f29rx, or below the home directory; empty if unknown.
 // On Windows the two XDG names map to %APPDATA% and %LOCALAPPDATA%.
 inline std::filesystem::path user_dir(const char* variable, const char* fallback) {
   if (const char* xdg = std::getenv(variable); xdg && *xdg)
-    return std::filesystem::path(xdg) / "f29-retaliator";
+    return app_dir(xdg);
 #ifdef _WIN32
   (void)fallback;
   const bool config = std::string(variable) == "XDG_CONFIG_HOME";
   const char* win = std::getenv(config ? "APPDATA" : "LOCALAPPDATA");
   if (!win || !*win) win = std::getenv("APPDATA");
   if (!win || !*win) win = std::getenv("USERPROFILE");
-  if (win && *win) return std::filesystem::path(win) / "f29-retaliator";
+  if (win && *win) return app_dir(win);
 #else
   if (const char* home = std::getenv("HOME"); home && *home)
-    return std::filesystem::path(home) / fallback / "f29-retaliator";
+    return app_dir(std::filesystem::path(home) / fallback);
 #endif
   return {};
 }

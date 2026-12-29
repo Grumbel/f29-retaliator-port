@@ -21,17 +21,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char* TITLE = "F-29 Retaliator";
+constexpr const char* TITLE = "f29rx";
 
 // The web build keeps saves in IndexedDB (the page mounts it). No-op elsewhere.
 void persist_files() {
 #ifdef __EMSCRIPTEN__
-  EM_ASM({ FS.syncfs(false, function(err) { if (err) console.warn("f29-retaliator: saving failed", err); }); });
+  EM_ASM({ FS.syncfs(false, function(err) { if (err) console.warn("f29rx: saving failed", err); }); });
 #endif
 }
 
 bool sdl_error(const char* what) {
-  fprintf(stderr, "f29-retaliator: %s: %s\n", what, SDL_GetError());
+  fprintf(stderr, "f29rx: %s: %s\n", what, SDL_GetError());
   return false;
 }
 
@@ -194,11 +194,11 @@ int Frontend::window_h() const {
 
 bool Frontend::init() {
   if (!opt_.script.empty() && !load_script(opt_.script, script_)) {
-    fprintf(stderr, "f29-retaliator: cannot read %s\n", opt_.script.c_str());
+    fprintf(stderr, "f29rx: cannot read %s\n", opt_.script.c_str());
     return false;
   }
   if (!opt_.wav.empty() && !wav_.open(opt_.wav, AUDIO_RATE)) {
-    fprintf(stderr, "f29-retaliator: cannot write %s\n", opt_.wav.c_str());
+    fprintf(stderr, "f29rx: cannot write %s\n", opt_.wav.c_str());
     return false;
   }
   if (!opt_.headless) {
@@ -214,21 +214,21 @@ bool Frontend::init() {
   apply_settings();
   if (opt_.headless) return true;
 
-  SDL_SetAppMetadata(TITLE, F29_VERSION, "f29-retaliator");
+  SDL_SetAppMetadata(TITLE, F29_VERSION, "f29rx");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return sdl_error("SDL_Init");
   if (!open_window()) return false;
   if (opt_.vr) {
     if (!gl_) {
-      fprintf(stderr, "f29-retaliator: --vr requires OpenGL 3.3\n");
+      fprintf(stderr, "f29rx: --vr requires OpenGL 3.3\n");
       return false;
     }
     std::string err;
     if (!vr_.init([](const char* n) { return reinterpret_cast<void*>(SDL_GL_GetProcAddress(n)); }, vr_opt_, err)) {
-      fprintf(stderr, "f29-retaliator: --vr: %s\n", err.c_str());
+      fprintf(stderr, "f29rx: --vr: %s\n", err.c_str());
       return false;
     }
     vr_on_ = true;
-    fprintf(stderr, "f29-retaliator: vr: %s\n", vr_.description().c_str());
+    fprintf(stderr, "f29rx: vr: %s\n", vr_.description().c_str());
     if (!vr_.simulated() || opt_.fast) gl_->set_vsync(false);
   } else if (gl_ && opt_.fast) {
     gl_->set_vsync(false);
@@ -236,7 +236,7 @@ bool Frontend::init() {
   const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, AUDIO_RATE};
   audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
   if (audio_) SDL_ResumeAudioStreamDevice(audio_);
-  else fprintf(stderr, "f29-retaliator: no sound: %s\n", SDL_GetError());
+  else fprintf(stderr, "f29rx: no sound: %s\n", SDL_GetError());
   next_frame_ = SDL_GetTicksNS();
   return true;
 }
@@ -248,9 +248,9 @@ bool Frontend::open_window() {
   if (win_ && (gl_ = GlView::create(win_))) return true;
   if (opt_.vr) return false;
 #ifdef F29_GLES
-  fprintf(stderr, "f29-retaliator: no OpenGL ES 3.0, drawing without it\n");
+  fprintf(stderr, "f29rx: no OpenGL ES 3.0, drawing without it\n");
 #else
-  fprintf(stderr, "f29-retaliator: no OpenGL 3.3, drawing without it\n");
+  fprintf(stderr, "f29rx: no OpenGL 3.3, drawing without it\n");
 #endif
   if (win_) SDL_DestroyWindow(win_);
   win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags);
@@ -624,7 +624,7 @@ void Frontend::open_menu() {
 }
 
 MenuPage Frontend::main_page() {
-  MenuPage page{"F-29 RETALIATOR", {}};
+  MenuPage page{"F29RX", {}};
   page.items.push_back({.text = "Continue", .select = [this] { menu_.close(); }});
   page.items.push_back({.text = "Save...", .select = [this] { open_slots(true); }});
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
@@ -1031,7 +1031,7 @@ void Frontend::run_script() {
   for (; script_pos_ < script_.size() && script_[script_pos_].frame <= m_.frame_count() && !quit_; ++script_pos_) {
     const ScriptEvent& e = script_[script_pos_];
     if (script_event(e)) continue;
-    fprintf(stderr, "f29-retaliator: bad script event: %s %s\n", e.cmd.c_str(), e.args.empty() ? "" : e.args[0].c_str());
+    fprintf(stderr, "f29rx: bad script event: %s %s\n", e.cmd.c_str(), e.args.empty() ? "" : e.args[0].c_str());
     quit_ = true;
   }
 }
@@ -1040,7 +1040,7 @@ bool Frontend::script_event(const ScriptEvent& e) {
   auto arg = [&e](size_t i) { return i < e.args.size() ? e.args[i] : std::string(); };
   auto num = [&arg](size_t i) { return std::atoi(arg(i).c_str()); };
   auto written = [&arg](bool ok) {
-    if (!ok) fprintf(stderr, "f29-retaliator: cannot write %s\n", arg(0).c_str());
+    if (!ok) fprintf(stderr, "f29rx: cannot write %s\n", arg(0).c_str());
     return ok;
   };
   if (e.cmd == "key") {
@@ -1081,11 +1081,11 @@ bool Frontend::script_event(const ScriptEvent& e) {
       return written(write_ppm(arg(0), pixels, w, h, 1));
     }
     const std::vector<uint32_t>* pixels = native_.update() ? native_.picture(CPU_SCALE) : nullptr;
-    if (!pixels) fprintf(stderr, "f29-retaliator: no native scene\n");
+    if (!pixels) fprintf(stderr, "f29rx: no native scene\n");
     return pixels && written(write_ppm(arg(0), *pixels, 320 * CPU_SCALE, amiga::FB_H * CPU_SCALE, 1));
   } else if (e.cmd == "save" || e.cmd == "load") {
     const std::string error = e.cmd == "save" ? write_state(arg(0), m_, store_.checksum()) : load_state(arg(0));
-    if (!error.empty()) fprintf(stderr, "f29-retaliator: %s\n", error.c_str());
+    if (!error.empty()) fprintf(stderr, "f29rx: %s\n", error.c_str());
     return error.empty();
   } else if (e.cmd == "menu") {
     Menu::Key k;

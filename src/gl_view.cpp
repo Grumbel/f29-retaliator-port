@@ -249,7 +249,7 @@ struct GlView::Functions {
       if (!ok) {
         char log[512] = {};
         GetShaderInfoLog(s, sizeof log, nullptr, log);
-        fprintf(stderr, "f29-retaliator: shader compile failed: %s\n", log);
+        fprintf(stderr, "f29rx: shader compile failed: %s\n", log);
         DeleteShader(s);
         return 0;
       }
@@ -261,7 +261,7 @@ struct GlView::Functions {
     if (!ok) {
       char log[512] = {};
       GetProgramInfoLog(p, sizeof log, nullptr, log);
-      fprintf(stderr, "f29-retaliator: shader link failed: %s\n", log);
+      fprintf(stderr, "f29rx: shader link failed: %s\n", log);
     }
     return ok ? p : 0;
   }
@@ -516,7 +516,7 @@ std::vector<uint32_t> GlView::read(int& w, int& h) const {
   for (int y = 0; y < h / 2; ++y)
     std::swap_ranges(pixels.begin() + std::ptrdiff_t(y) * w, pixels.begin() + std::ptrdiff_t(y + 1) * w,
                      pixels.begin() + std::ptrdiff_t(h - 1 - y) * w);
-  if (const GLenum error = gl.GetError()) fprintf(stderr, "f29-retaliator: OpenGL error %x\n", error);
+  if (const GLenum error = gl.GetError()) fprintf(stderr, "f29rx: OpenGL error %x\n", error);
   return pixels;
 }
 
@@ -537,7 +537,7 @@ std::vector<uint32_t> GlView::read_window(int& w, int& h) const {
   for (int y = 0; y < h / 2; ++y)
     std::swap_ranges(pixels.begin() + std::ptrdiff_t(y) * w, pixels.begin() + std::ptrdiff_t(y + 1) * w,
                      pixels.begin() + std::ptrdiff_t(h - 1 - y) * w);
-  if (const GLenum error = gl.GetError()) fprintf(stderr, "f29-retaliator: OpenGL error %x\n", error);
+  if (const GLenum error = gl.GetError()) fprintf(stderr, "f29rx: OpenGL error %x\n", error);
   return pixels;
 }
 

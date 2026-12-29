@@ -62,7 +62,7 @@ cat > "$out/outside.txt" <<EOF2
 80 save $out/outside.state
 81 quit
 EOF2
-build/f29-retaliator --headless --no-save --script "$out/outside.txt" "$f29"
+build/f29rx --headless --no-save --script "$out/outside.txt" "$f29"
 build/did_trace "$f29" "$out/outside.state" > "$out/f.trace"
 
 # Build the same observer against the other port's machine and state format.

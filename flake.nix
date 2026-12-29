@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 # SPDX-License-Identifier: GPL-3.0-or-later
 {
-  description = "F-29 Retaliator - port of the Amiga game";
+  description = "f29rx - port of the Amiga game F-29 Retaliator";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -31,8 +31,16 @@
           sdlVersion = pkgs.sdl3.version;
         };
         r36s = import ./nix/r36s.nix { inherit pkgs version; source = self; };
-        f29-retaliator = pkgs.stdenv.mkDerivation {
-          pname = "f29-retaliator";
+        site = import ./nix/site.nix {
+          inherit pkgs self version;
+          packages = {
+            f29rx-win64-zip = win.win64Zip;
+            f29rx-r36s-portmaster-zip = r36s.portmasterZip;
+            f29rx-wasm = wasm.f29rxWasm;
+          };
+        };
+        f29rx = pkgs.stdenv.mkDerivation {
+          pname = "f29rx";
           inherit version;
           src = self;
           nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
@@ -43,38 +51,38 @@
           # --vr with SteamVR: its runtime loads these by name and does not
           # know the store (src/vr.cpp loads them first).
           postFixup = ''
-            patchelf --add-rpath ${lib.makeLibraryPath vrRuntimeLibs} $out/bin/f29-retaliator
+            patchelf --add-rpath ${lib.makeLibraryPath vrRuntimeLibs} $out/bin/f29rx
           '';
           meta = {
-            mainProgram = "f29-retaliator";
+            mainProgram = "f29rx";
             description = "Port of the Amiga game F-29 Retaliator";
             license = lib.licenses.gpl3Plus;
             platforms = lib.platforms.linux;
           };
         };
         packages = {
-          default = f29-retaliator;
-          inherit f29-retaliator;
-          f29-retaliator-win64 = win.win64;
-          f29-retaliator-win64-zip = win.win64Zip;
+          default = f29rx;
+          inherit f29rx;
+          f29rx-win64 = win.win64;
+          f29rx-win64-zip = win.win64Zip;
           sdl3-wasm = wasm.sdl3Wasm;
-          f29-retaliator-wasm = wasm.f29Wasm;
+          f29rx-wasm = wasm.f29rxWasm;
           arkos-sysroot = r36s.sysroot;
           sdl3-r36s = r36s.sdl3;
-          f29-retaliator-r36s = r36s.r36s;
-          f29-retaliator-r36s-portmaster = r36s.portmaster;
-          f29-retaliator-r36s-portmaster-zip = r36s.portmasterZip;
-        };
-        f29Packages = lib.filterAttrs (name: _: lib.hasPrefix "f29-retaliator" name) packages;
+          f29rx-r36s = r36s.r36s;
+          f29rx-r36s-portmaster = r36s.portmaster;
+          f29rx-r36s-portmaster-zip = r36s.portmasterZip;
+        } // site.packages;
+        f29rxPackages = lib.filterAttrs (name: _: lib.hasPrefix "f29rx" name) packages;
       in {
         inherit packages;
-        apps = {
-          f29-retaliator-wasm = wasm.serveApp;
-          f29-retaliator-win64 = win.win64App;
+        apps = site.apps // {
+          f29rx-wasm = wasm.serveApp;
+          f29rx-win64 = win.win64App;
         };
-        checks.default = pkgs.linkFarm "f29-retaliator-packages" f29Packages;
+        checks.default = pkgs.linkFarm "f29rx-packages" f29rxPackages;
         devShells.default = pkgs.mkShell {
-          inputsFrom = [ f29-retaliator ];
+          inputsFrom = [ f29rx ];
           packages = [ (pkgs.python3.withPackages (p: [ p.capstone ])) ];
           shellHook = ''
             export LD_LIBRARY_PATH=${lib.makeLibraryPath vrRuntimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}

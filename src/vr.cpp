@@ -361,7 +361,7 @@ bool Session::Impl::init_xr(std::string& err) {
 #endif
 
   XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
-  std::snprintf(ici.applicationInfo.applicationName, XR_MAX_APPLICATION_NAME_SIZE, "F-29 Retaliator");
+  std::snprintf(ici.applicationInfo.applicationName, XR_MAX_APPLICATION_NAME_SIZE, "f29rx");
   ici.applicationInfo.applicationVersion = 1;
   ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
   ici.enabledExtensionCount = uint32_t(enable.size());
@@ -442,7 +442,7 @@ bool Session::Impl::init_xr(std::string& err) {
   for (int64_t want : {int64_t(GL_RGBA8), int64_t(GL_SRGB8_ALPHA8)})
     if (std::find(formats.begin(), formats.end(), want) != formats.end()) format = want;
   if (format != GL_SRGB8_ALPHA8)
-    std::fprintf(stderr, "f29-retaliator: vr: runtime offers no sRGB format (using 0x%llx)\n",
+    std::fprintf(stderr, "f29rx: vr: runtime offers no sRGB format (using 0x%llx)\n",
                  static_cast<unsigned long long>(format));
 
   for (int i = 0; i < 2; ++i) {

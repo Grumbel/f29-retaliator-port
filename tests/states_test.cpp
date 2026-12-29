@@ -48,6 +48,17 @@ int main() {
   if (files.existing.size() != 3) return fail("listed a file that is not a savestate");
   if (!find_state_files({}).next.empty()) return fail("a missing home directory still has a path");
 
+  {  // The directory from before the rename to f29rx is taken over once.
+    const fs::path base = root / "home";
+    if (app_dir(base) != base / "f29rx" || fs::exists(base)) return fail("a new user's directory");
+    touch(base / "f29-retaliator" / "old");
+    if (app_dir(base) != base / "f29rx" || !fs::exists(base / "f29rx" / "old") || fs::exists(base / "f29-retaliator"))
+      return fail("the old directory was not renamed");
+    touch(base / "f29-retaliator" / "older");
+    if (app_dir(base) != base / "f29rx" || !fs::exists(base / "f29-retaliator" / "older"))
+      return fail("an existing directory was replaced");
+  }
+
   amiga::Machine machine({});
   machine.floppy.set_disks({std::vector<uint8_t>(amiga::ADF_SIZE)});
   machine.ram[0] = 0x5A;

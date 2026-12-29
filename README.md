@@ -1,24 +1,49 @@
 <!-- SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com> -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# F-29 Retaliator
+# f29rx
 
-Port of the Amiga game *F-29 Retaliator* (Digital Image Design/Ocean, 1990) to
-Linux. The original code runs on an emulated 68000 and custom chips; picture,
-sound and input go through SDL3. No Kickstart ROM is needed, but the game's disk
-is. It is not part of this repository and must not be committed.
+f29rx is a port of the Amiga game *F-29 Retaliator* (Digital Image Design/Ocean,
+1990) to Linux, Windows, the R36S handheld and the browser. The original code runs
+on an emulated 68000 and custom chips; picture, sound and input go through SDL3.
+The 3D scenes can also be drawn smoothly at the resolution of the window, with a 3D
+cockpit, and in VR.
 
-    nix run . -- "F-29 Retaliator (1990)(Ocean)[cr SKR].adf"
+Downloads and the browser version: <https://f29rx.github.io/>
 
-or, with SDL3 and zlib installed (`nix develop` provides them):
+No Kickstart ROM is needed, but the game's disk is. It is not part of this
+repository and must not be committed.
+
+## Run
+
+    nix run github:f29rx/f29rx -- "F-29 Retaliator (1990)(Ocean)[cr SKR].adf"
+
+or `nix run . -- DISK` in a checkout, or, with SDL3 and zlib installed
+(`nix develop` provides them, and the OpenXR loader for VR):
 
     cmake -B build && cmake --build build
-    build/f29-retaliator DISK
+    build/f29rx DISK
 
-DISK is an ADF image, a ZIP file with it inside, or a directory. `[cr SKR]` is
-the version that works. `[cr QTX]` does not start. `--help` shows all options.
+DISK is an ADF image, a ZIP file with it inside, or a directory. Without it, a
+disk in the current directory is used. `[cr SKR]` is the version that works.
+`[cr QTX]` does not start. `--help` shows all options.
 
-The pilot's log that the game saves goes to `$XDG_DATA_HOME/f29-retaliator`; the
-original image is not modified.
+The pilot's log that the game saves and the savestates go to
+`$XDG_DATA_HOME/f29rx` (`~/.local/share/f29rx`), settings to
+`$XDG_CONFIG_HOME/f29rx`; the original image is not modified. Directories from
+before the rename, called `f29-retaliator`, are renamed at the first start.
+
+`f29rx --vr DISK` plays in an OpenXR headset, see [docs/vr.md](docs/vr.md).
+
+## Other systems
+
+| | Build | Result |
+|---|---|---|
+| Windows, x86-64 | `nix build .#f29rx-win64-zip` | ZIP file with `f29rx.exe`; `nix run .#f29rx-win64` starts it in Wine |
+| R36S and other PortMaster handhelds, ARM64 | `nix build .#f29rx-r36s-portmaster-zip` | `f29rx.zip` for PortMaster, see [mk/r36s](mk/r36s/README.md) |
+| Browser, WebAssembly | `nix build .#f29rx-wasm` | a directory; `nix run .#f29rx-wasm` serves and opens it |
+
+`nix flake check` builds all of them. The version is in `VERSION`; Nix appends
+`.<commit count>+g<short hash>` to a `-dev` version.
 
 ## Controls
 
@@ -75,3 +100,20 @@ original resolution). HUD and menus stay as they are. Then there are more choice
 
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.
+
+## Website
+
+The page at <https://f29rx.github.io/> is in `website/`, and `nix/site.nix` puts it
+together with the downloads. `nix run .#site-serve` shows it locally, with every
+download built from the checkout.
+
+On each push to `master`, `.github/workflows/artifacts.yml` builds the downloads,
+puts them on the `continuous` release and starts the deployment in
+[f29rx/f29rx.github.io](https://github.com/f29rx/f29rx.github.io). A build that
+fails keeps its previous download. Starting the deployment needs the secret
+`SITE_DISPATCH_TOKEN`, a fine-grained token for that repository with "Actions: read
+and write"; without it the page is updated nightly.
+
+## Licence
+
+GPL-3.0-or-later. *F-29 Retaliator* itself belongs to its owners.

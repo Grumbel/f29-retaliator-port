@@ -7,9 +7,9 @@
 # is copied from the build's own outputs. zlib is linked in. opengl32.dll is
 # a system library and is not copied.
 #
-#   nix build .#f29-retaliator-win64       the folder
-#   nix build .#f29-retaliator-win64-zip   f29-retaliator-<version>-win64.zip
-#   nix run .#f29-retaliator-win64         that folder under Wine, in a temporary prefix
+#   nix build .#f29rx-win64       the folder
+#   nix build .#f29rx-win64-zip   f29rx-<version>-win64.zip
+#   nix run .#f29rx-win64         that folder under Wine, in a temporary prefix
 
 { pkgs
 , version
@@ -56,7 +56,7 @@ let
   };
 
   game = crossPkgs.stdenv.mkDerivation {
-    pname = "f29-retaliator-win64-build";
+    pname = "f29rx-win64-build";
     inherit version;
     src = source;
     nativeBuildInputs = [ pkgs.cmake ];
@@ -72,9 +72,9 @@ let
   };
 
   # The folder to ship: the program, the DLLs it imports, the licence, a note.
-  win64 = pkgs.runCommand "f29-retaliator-win64-${version}" { } ''
+  win64 = pkgs.runCommand "f29rx-win64-${version}" { } ''
     mkdir -p $out
-    cp ${game}/bin/f29-retaliator.exe $out/
+    cp ${game}/bin/f29rx.exe $out/
     objdump=${cc}/bin/${cc.targetPrefix}objdump
     # SDL3.dll is in sdl3's "out" output; the default output is "lib".
     roots="${sdl3.out} ${sdl3.dev} ${crossPkgs.zlib} ${crossPkgs.windows.mcfgthreads} ${openxrLoader} ${cc.cc}"
@@ -105,41 +105,42 @@ let
         seen="$seen$dll "
         system_dll "$dll" && continue
         path=$(find_dll "$dll") || {
-          echo "f29-retaliator: the Windows build imports $dll, which is not in the MinGW outputs" >&2
+          echo "f29rx: the Windows build imports $dll, which is not in the MinGW outputs" >&2
           exit 1
         }
         cp "$path" "$out/$(basename "$path")"
         copy_imports "$path"
       done < <("$objdump" -p "$file" | awk '/DLL Name/{print $3}')
     }
-    copy_imports $out/f29-retaliator.exe
+    copy_imports $out/f29rx.exe
     cp ${source}/LICENSES/GPL-3.0-or-later.txt $out/COPYING.txt
     cat > $out/README.txt <<EOF
-    F-29 Retaliator ${version}
-    A port of the 1990 Amiga game. The original disk is not included.
+    f29rx ${version}
+    A port of the 1990 Amiga game F-29 Retaliator. The original disk is
+    not included.
 
     Put an ADF image, or a ZIP file with one inside, in this folder and
-    start f29-retaliator.exe. A command prompt can pass that file instead,
-    and dragging it onto f29-retaliator.exe does the same. Arrow keys or a
+    start f29rx.exe. A command prompt can pass that file instead,
+    and dragging it onto f29rx.exe does the same. Arrow keys or a
     gamepad fly. F12 opens the port menu, F11 switches to fullscreen.
     Start with --vr for OpenXR head-mounted displays (WGL).
 
     Changes to the disk and savestates are kept in
-    %LOCALAPPDATA%\\f29-retaliator. Settings are kept in
-    %APPDATA%\\f29-retaliator.
+    %LOCALAPPDATA%\\f29rx. Settings are kept in
+    %APPDATA%\\f29rx.
 
     Licence: GPL-3.0-or-later (COPYING.txt).
-    Source: https://github.com/Grumbel/f29-retaliator-port
+    Source: https://github.com/f29rx/f29rx
     EOF
     sed -i 's/^    //; s/$/\r/' $out/README.txt
   '';
 
-  win64Zip = pkgs.runCommand "f29-retaliator-${version}-win64.zip" { nativeBuildInputs = [ pkgs.zip ]; } ''
+  win64Zip = pkgs.runCommand "f29rx-${version}-win64.zip" { nativeBuildInputs = [ pkgs.zip ]; } ''
     mkdir -p $out
     work=$(mktemp -d)
-    cp -r --no-preserve=mode ${win64} "$work/f29-retaliator-${version}-win64"
+    cp -r --no-preserve=mode ${win64} "$work/f29rx-${version}-win64"
     cd "$work"
-    zip -r -9 $out/f29-retaliator-${version}-win64.zip f29-retaliator-${version}-win64
+    zip -r -9 $out/f29rx-${version}-win64.zip f29rx-${version}-win64
   '';
 
   # Run the folder under Wine without touching ~/.wine. The caller's
@@ -148,7 +149,7 @@ let
   win64App = {
     type = "app";
     program = lib.getExe (pkgs.writeShellApplication {
-      name = "f29-retaliator-win64";
+      name = "f29rx-win64";
       runtimeInputs = [ pkgs.wineWow64Packages.stable pkgs.coreutils ];
       text = ''
         saved_debug="''${WINEDEBUG-}"
@@ -177,10 +178,10 @@ let
             args+=("$a")
           fi
         done
-        wine ${win64}/f29-retaliator.exe "''${args[@]}"
+        wine ${win64}/f29rx.exe "''${args[@]}"
       '';
     });
-    meta.description = "Run the Windows build of F-29 Retaliator under Wine";
+    meta.description = "Run the Windows build of f29rx under Wine";
   };
 
 in {

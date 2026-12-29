@@ -15,7 +15,7 @@ if(NOT _project_version_cmake)
   message(FATAL_ERROR "VERSION must start with a numeric version, got '${PROJECT_VERSION_FULL}'")
 endif()
 
-project(f29-retaliator VERSION ${_project_version_cmake} LANGUAGES CXX)
+project(f29rx VERSION ${_project_version_cmake} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,7 +79,7 @@ option(F29_OPENXR "Build --vr with OpenXR" ${F29_OPENXR_DEFAULT})
 if(F29_OPENXR)
   find_package(OpenXR CONFIG REQUIRED)
 endif()
-message(STATUS "f29-retaliator ${PROJECT_VERSION_FULL}")
+message(STATUS "f29rx ${PROJECT_VERSION_FULL}")
 message(STATUS "OpenXR (--vr): ${F29_OPENXR}")
 
 add_library(amiga STATIC
@@ -101,32 +101,32 @@ add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp s
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
-target_include_directories(f29-retaliator PRIVATE ${SDL3_INCLUDE_DIRS})
-target_compile_options(f29-retaliator PRIVATE -Wall -Wextra)
-target_compile_definitions(f29-retaliator PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")
-target_link_libraries(f29-retaliator PRIVATE amiga did ${SDL3_LIBRARIES})
+add_executable(f29rx src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
+target_include_directories(f29rx PRIVATE ${SDL3_INCLUDE_DIRS})
+target_compile_options(f29rx PRIVATE -Wall -Wextra)
+target_compile_definitions(f29rx PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")
+target_link_libraries(f29rx PRIVATE amiga did ${SDL3_LIBRARIES})
 if(F29_GLES)
-  target_compile_definitions(f29-retaliator PRIVATE F29_GLES=1)
+  target_compile_definitions(f29rx PRIVATE F29_GLES=1)
   message(STATUS "OpenGL ES 3.0")
 endif()
 if(WIN32)
   # A console program, so a missing disk is reported. The GCC runtime linked
   # in; SDL3.dll still has to sit beside the exe.
-  target_compile_definitions(f29-retaliator PRIVATE _WIN32_WINNT=0x0601) # Windows 7 and later
+  target_compile_definitions(f29rx PRIVATE _WIN32_WINNT=0x0601) # Windows 7 and later
   if(MINGW)
-    target_link_options(f29-retaliator PRIVATE -static-libgcc -static-libstdc++ -mconsole)
+    target_link_options(f29rx PRIVATE -static-libgcc -static-libstdc++ -mconsole)
   endif()
 endif()
 if(F29_OPENXR)
-  target_compile_definitions(f29-retaliator PRIVATE F29_OPENXR=1)
-  target_link_libraries(f29-retaliator PRIVATE OpenXR::openxr_loader ${CMAKE_DL_LIBS})
+  target_compile_definitions(f29rx PRIVATE F29_OPENXR=1)
+  target_link_libraries(f29rx PRIVATE OpenXR::openxr_loader ${CMAKE_DL_LIBS})
 endif()
 
 if(EMSCRIPTEN)
-  # The web page: f29-retaliator.html (also as index.html) with its .js and .wasm.
-  set_target_properties(f29-retaliator PROPERTIES SUFFIX ".html")
-  target_link_options(f29-retaliator PRIVATE
+  # The web page: f29rx.html (also as index.html) with its .js and .wasm.
+  set_target_properties(f29rx PROPERTIES SUFFIX ".html")
+  target_link_options(f29rx PRIVATE
     --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/mk/wasm/shell.html
     -sALLOW_MEMORY_GROWTH=1
     # Emscripten 6 makes growable memory a resizable ArrayBuffer, which
@@ -141,17 +141,17 @@ if(EMSCRIPTEN)
     -sINVOKE_RUN=0
     "-sEXPORTED_RUNTIME_METHODS=FS,callMain"
     -sENVIRONMENT=web)
-  set_property(TARGET f29-retaliator APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mk/wasm/shell.html)
-  set(_web ${CMAKE_CURRENT_BINARY_DIR}/f29-retaliator)
+  set_property(TARGET f29rx APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mk/wasm/shell.html)
+  set(_web ${CMAKE_CURRENT_BINARY_DIR}/f29rx)
   install(FILES ${_web}.html ${_web}.js ${_web}.wasm DESTINATION .)
   install(FILES ${_web}.html DESTINATION . RENAME index.html)
 else()
-  install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(TARGETS f29rx DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(BUILD_TESTING)
   add_test(NAME version
-    COMMAND ${CMAKE_COMMAND} -DCMD=$<TARGET_FILE:f29-retaliator> -DEXPECTED=${PROJECT_VERSION_FULL}
+    COMMAND ${CMAKE_COMMAND} -DCMD=$<TARGET_FILE:f29rx> -DEXPECTED=${PROJECT_VERSION_FULL}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_version.cmake)
 
   add_executable(did_trace tools/did_trace.cpp)

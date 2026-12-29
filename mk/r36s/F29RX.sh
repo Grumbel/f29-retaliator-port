@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# F-29 Retaliator, PortMaster launcher for the R36S / ArkOS.
+# f29rx, PortMaster launcher for the R36S / ArkOS.
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 if [ -d "/opt/system/Tools/PortMaster/" ]; then
@@ -18,12 +18,12 @@ source "$controlfolder/control.txt"
 [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
 get_controls
 
-GAMEDIR="/$directory/ports/f29-retaliator"
+GAMEDIR="/$directory/ports/f29rx"
 cd "$GAMEDIR" || exit 1
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
 # The game disk is not part of the port. With no file on the command line,
-# f29-retaliator uses an ADF image or a ZIP file in this folder.
+# f29rx uses an ADF image or a ZIP file in this folder.
 
 mkdir -p "$GAMEDIR/conf"
 export XDG_CONFIG_HOME="$GAMEDIR/conf"
@@ -40,8 +40,8 @@ if [ -z "${SDL_EGL_LIBRARY:-}" ] && [ -e /usr/lib/aarch64-linux-gnu/libMali.so ]
 fi
 
 # Select+Start quits. SDL3 is the one shipped in libs/ (ArkOS does not have it).
-$GPTOKEYB "f29-retaliator" &
-pm_platform_helper "$GAMEDIR/f29-retaliator"
+$GPTOKEYB "f29rx" &
+pm_platform_helper "$GAMEDIR/f29rx"
 export LD_LIBRARY_PATH="$GAMEDIR/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-./f29-retaliator --fullscreen --save-dir "$GAMEDIR/conf"
+./f29rx --fullscreen --save-dir "$GAMEDIR/conf"
 pm_finish

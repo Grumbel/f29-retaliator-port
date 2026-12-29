@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com> -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>f29rx – not found</title>
+<script>
+// GitHub Pages serves this page for every missing path. Windows downloads
+// carry their version in the name, so an old link goes to the list.
+if (/^\/downloads\/f29rx-.*\.zip$/.test(location.pathname)) {
+  location.replace('/#download');
+}
+</script>
+<style>
+body { margin: 0; padding: 3rem 16px; background: #101210; color: #dfe3d2;
+       font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.55; }
+main { max-width: 36rem; margin: 0 auto; }
+a { color: #f0b840; }
+</style>
+</head>
+<body>
+<main>
+<h1>Not found</h1>
+<p>This page doesn't exist. Windows downloads have the version in their name, so links to older builds stop working. The current one is in the <a href="/#download">download list</a>.</p>
+<p><a href="/">f29rx</a></p>
+</main>
+</body>
+</html>
