@@ -77,6 +77,8 @@ public:
   void hook(uint32_t address);
   void watch_video(bool on) { watch_video_ = on; }
   const Vga& vga() const { return vga_; }
+  // Where the picture in framebuffer() is in the video memory.
+  uint16_t picture_start() const { return picture_start_; }
 
   x86::Cpu cpu;
 
@@ -129,12 +131,14 @@ private:
   void call_mouse_handler();
 
   void finish_frame();
+  void draw();
 
   Config config_;
   std::vector<uint8_t> ram_ = std::vector<uint8_t>(x86::MEMORY);
   std::vector<uint8_t> hooks_;
   Observer* observer_ = nullptr;
   bool watch_video_ = false;
+  uint16_t picture_start_ = 0;
   bool halted_ = false, crashed_ = false;
   uint16_t program_ = 0;
 

@@ -237,6 +237,7 @@ Frame record(const Guest& g, double distance, bool exact_angles) {
   f.controls = read_controls(g);
   f.camera = read_position(g, 0x8E04);
   f.matrix = read_matrix(g, 0x8E10);
+  if (f.camera[1] < 0 && f.camera[1] >= -0x2500) f.dots = GROUND ^ 15;  // the original inverts the ground
   r.tree(g.u32(0xA6CE));
   r.hidden(g.u32(0xA6D2));
   if (distance > 1) r.scenery(g.s16(0x88F8) * distance);
@@ -299,11 +300,11 @@ void draw(const Guest& g, const Frame& f, double distance, Painter& out) {
 
   // Which way is down.
   out.sky({camera[1], camera[4], camera[7]});
-  if (f.camera[1] < 0 && f.camera[1] >= -0x2500) {
+  if (f.dots >= 0) {
     for (int i = 0; i < 13; ++i)
       for (int j = 0; j < 13; ++j) {
         const double x = (std::floor(f.camera[0] / 512) + j - 6) * 512, z = (std::floor(f.camera[2] / 512) + i - 6) * 512;
-        out.dot(apply(camera, {x - f.camera[0], -f.camera[1], z - f.camera[2]}));
+        out.dot(apply(camera, {x - f.camera[0], -f.camera[1], z - f.camera[2]}), f.dots);
       }
   }
 

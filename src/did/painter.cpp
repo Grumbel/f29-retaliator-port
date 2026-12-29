@@ -10,7 +10,6 @@ namespace did {
 
 namespace {
 constexpr double NEAR = 16;
-constexpr int DOT = GROUND ^ 15;  // the original inverts the ground
 }  // namespace
 
 // The original's whole coordinates are the centers of its pixels.
@@ -47,10 +46,10 @@ void Painter::sky(Position down) {
   if (points_.size() >= 3) fill(points_, GROUND);
 }
 
-void Painter::dot(Position p) {
+void Painter::dot(Position p, int colour) {
   if (p.z < NEAR) return;
   const double s = p.z <= 0x400 ? 2.0 : 1.0;
-  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, DOT);
+  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour);
 }
 
 // The volume spanned with the camera has the sign of the area on the screen,

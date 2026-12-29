@@ -56,3 +56,18 @@ identical (also the floppy and keyboard routines). Address there in brackets:
 
 320x200, DIWSTRT $2c81, DIWSTOP $f4c1; 5 bitplanes in menus and cockpit, $1f40
 bytes each.
+
+## The DOS version
+
+`RETAL.00` and `RETAL.01` hold the data, the `.EXE` file the program and `RETAL.LOG`
+the pilots. The port loads the program at $810:0 and answers its calls to BIOS and DOS
+itself. It draws in mode $0D (320x200, 16 colours, three pages) and plays music on an
+AdLib card, which it finds by the card's timers: they must run at the right speed
+compared to accesses to the ports, or there is no sound.
+
+- Any answer to the question about the manual is accepted in the version tested.
+- Main menu: 1 enrol, 2 theatre, 3 plane, 4 armament, 5 pilots, 6 Zulu alert,
+  7 mission control, 8 head to head, Escape saves the log and quits.
+- Both planes have the same cockpit; [edc5] is 0 for the F-22 and 4 for the F-29.
+- [b43a] throttle, 0 to 500; [fb3a] bit 1 afterburner; [ff7d], [ff7e], [ff7f] bit 1
+  brakes, flaps, gear; [4e82], [51b3] pitch and roll of the stick; [f895] time.

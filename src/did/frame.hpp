@@ -54,10 +54,12 @@ struct Frame {
   uint16_t player_flags = 0;
   Controls controls{};
   Vec3 camera{};
+  int dots = -1;          // colour of the dots on the ground, or none
   Matrix matrix{};        // from the world to the camera: right, down, forward
   std::vector<Object> objects;
 
-  bool has_panel() const { return view == 0 && cockpit_dir == 0 && viewport.max_y == 109; }
+  bool has_panel() const { return view == 0 && cockpit_dir == 0 && (viewport.max_y == 109 || dos_panel()); }
+  bool dos_panel() const { return viewport.max_y == 111; }  // the DOS version has another one
 };
 
 // `distance` multiplies how far one can see: 1 is that of the original.

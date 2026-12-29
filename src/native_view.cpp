@@ -54,10 +54,13 @@ void NativeView::show(uint32_t screen) {
   }
 }
 
-void NativeView::record(uint32_t screen) {
-  // Replaces the last scene in this buffer, or else the one not displayed.
+void NativeView::record(uint32_t screen, std::vector<uint8_t> drawn) {
+  // Replaces the last scene in this buffer, or else one that is not displayed.
   const uint32_t shown = shown_screen();
-  Screen& s = screens_[screens_[1].address == screen || (screens_[0].address != screen && screens_[0].address == shown)];
+  auto it = std::find_if(screens_.begin(), screens_.end(), [&](const Screen& s) { return s.address == screen; });
+  if (it == screens_.end()) it = std::find_if(screens_.begin(), screens_.end(), [](const Screen& s) { return !s.address; });
+  if (it == screens_.end()) it = std::find_if(screens_.begin(), screens_.end(), [&](const Screen& s) { return s.address != shown; });
+  Screen& s = *it;
   s.address = 0;
   s.hud_mask.assign(320 * FB_H, 0);
   try {
@@ -65,13 +68,19 @@ void NativeView::record(uint32_t screen) {
     const did::Scene scene(guest);
     const did::Viewport view = scene.viewport();
     if (view.max_x != 319 || view.max_y < 0 || view.max_y >= FB_H) return;
-    did::Exact exact(guest, view);
-    exact.sky();
-    exact.ground_dots();
-    scene.draw_tree(exact);
-    s.exact = exact.pixels();
-    s.height = exact.height();
+    s.height = view.max_y + 1;
+    if (drawn.empty()) {
+      did::Exact exact(guest, view);
+      exact.sky();
+      exact.ground_dots();
+      scene.draw_tree(exact);
+      s.exact = exact.pixels();
+    } else {
+      if (drawn.size() != size_t(320 * s.height)) return;
+      s.exact = std::move(drawn);
+    }
     s.frame = did::record(guest, config_.distance, config_.smooth);
+    adjust(s.frame);
     s.finished = false;
     s.address = screen;
   } catch (const std::runtime_error&) {

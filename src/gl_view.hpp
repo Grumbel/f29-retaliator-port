@@ -87,7 +87,7 @@ private:
   unsigned vr_image_vao_ = 0, vr_image_vbo_ = 0;
   unsigned cockpit_vao_ = 0, interior_vbo_ = 0, controls_vbo_ = 0, airframe_vbo_ = 0;
   int interior_count_ = 0, controls_count_ = 0, airframe_count_ = 0;
-  bool interior_modelled_ = false;
+  bool interior_modelled_ = false, interior_dos_ = false;
   std::array<float, 3> hybrid_dims_{};
   did::Controls cached_controls_{};
   uint32_t cached_airframe_model_ = 0;

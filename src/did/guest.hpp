@@ -39,13 +39,14 @@ inline int16_t divs(int32_t n, int16_t d, bool* overflow = nullptr) {
 // Colours of a fill style where x + y is odd and even; KEEP leaves the pixel.
 constexpr uint8_t KEEP = 0xFF;
 struct Fill { uint8_t odd, even; };
-constexpr int FILLS = 36;
+constexpr int FILLS = 37;
+constexpr int PC_FILL = 36;  // only in the DOS version, where it is number 24
 constexpr Fill FILL[FILLS] = {
   {0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7},
   {8, 8}, {9, 9}, {10, 10}, {11, 11}, {12, 12}, {13, 13}, {14, 14}, {15, 15},
   {11, 0}, {11, 12}, {13, 12}, {13, 14}, {14, 15}, {3, 4}, {4, 5}, {15, 6},
   {4, 7}, {7, 8}, {8, 11}, {7, 12}, {12, 5}, {4, 13}, {1, 10}, {1, 15},
-  {0, KEEP}, {15, KEEP}, {0, 0}, {0, 0},
+  {0, KEEP}, {15, KEEP}, {0, 0}, {0, 0}, {6, 7},
 };
 
 constexpr uint8_t SKY = 1, GROUND = 3;

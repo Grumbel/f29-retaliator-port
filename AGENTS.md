@@ -1,14 +1,18 @@
 # f29rx
 
-Goal: port the Amiga game F-29 Retaliator to Linux, first by running the original code on
-emulated chips, later with native enhancements. The emulator and frontend come
+Goal: port the game F-29 Retaliator (Amiga and DOS) to Linux, first by running the original
+code on emulated chips, later with native enhancements. Whatever both versions can share is shared. The emulator and frontend come
 from the RoboCop 3 port, which has the same 3D engine.
 
 - `src/m68k/` – 68000 interpreter. `build/cpu_sst <suite>/v1/*.json.bin` runs
   the SingleStepTests 68000 suite (https://github.com/SingleStepTests/m68000).
+- `src/computer.hpp` – what the frontend knows of either machine; `src/media.*` finds the games.
+- `src/x86/` – 80286 interpreter; `build/x86_sst` runs the SingleStepTests 80286 suite.
+- `src/pc/` – the PC: `machine.*` (scheduler, ports, savestates: increase its `VERSION`),
+  `services.*` (BIOS and DOS, answered by the host), `vga.*`, `pit.*`, `opl.*`.
 - `src/amiga/machine.*` – scheduler (one scanline at a time), interrupts, bus,
   registers, keyboard, disk DMA, boot stub; `display.cpp`, `blitter.cpp`,
-  `paula.cpp`, `cia.*`, `floppy.*` – the chips; `disk_image.*` finds ADFs.
+  `paula.cpp`, `cia.*`, `floppy.*` – the chips.
 - `src/amiga/savestate.cpp` – savestates. New machine state must be added there
   (and `VERSION` increased). `src/slots.hpp` is the file format.
 - `src/frontend.*` – SDL3 window, sound, menu, scripted input; `src/input.hpp`,
@@ -24,7 +28,8 @@ from the RoboCop 3 port, which has the same 3D engine.
   any resolution, `smooth.*` with the CPU, `src/gl_view.*` with OpenGL.
   `build/did_render` compares with the original and writes pictures; run it with
   `--fuzz` after changes. `docs/rendering.md` explains the 3D engine.
-- `src/native_view.*` – puts these scenes into the picture of the game; `view` in a
+- `src/native_view.*` – puts these scenes into the picture of the game; `native_amiga.cpp` and
+  `native_pc.cpp` find them. The latter translates to the Amiga's memory layout, which `src/did/` reads; `view` in a
   script writes it.
 - `website/`, `nix/site.nix` – the page at https://f29rx.github.io/. CI
   (`.github/workflows/`) publishes Windows, R36S and WebAssembly separately on the
@@ -33,6 +38,7 @@ from the RoboCop 3 port, which has the same 3D engine.
 
 Rules:
 - Never commit disk images or extracted game data.
-- Test with `ctest --test-dir build` and `tests/smoke.sh DISK [OUTDIR]`; look
+- Test with `ctest --test-dir build`, `tests/smoke.sh DISK [OUTDIR]` and
+  `tests/smoke_dos.sh DIRECTORY [OUTDIR]`; look
   at the screenshots. `tests/run.sh` runs one script. Headless runs are
   deterministic and faster than real time; use savestates to skip the intro.

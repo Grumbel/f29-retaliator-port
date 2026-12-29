@@ -49,7 +49,7 @@ public:
 
   // `down` is the direction to the ground.
   void sky(Position down);
-  void dot(Position at);
+  void dot(Position at, int colour);
 
   void begin() { camera_.clear(); }
   void vertex(Position p) { camera_.push_back(p); }

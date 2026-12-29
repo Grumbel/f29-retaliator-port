@@ -2,15 +2,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # f29rx
 
-f29rx is a port of the Amiga game *F-29 Retaliator* (Digital Image Design/Ocean,
-1990) to Linux, Windows, the R36S handheld and the browser. The original code runs
-on an emulated 68000 and custom chips; picture, sound and input go through SDL3.
+f29rx is a port of the game *F-29 Retaliator* (Digital Image Design/Ocean, 1990)
+to Linux, Windows, the R36S handheld and the browser. It runs the original code of
+the Amiga version, on an emulated 68000 and custom chips, or of the DOS version, on
+an emulated 80286 with VGA and AdLib; picture, sound and input go through SDL3.
 The 3D scenes can also be drawn smoothly at the resolution of the window, with a 3D
 cockpit, and in VR.
 
 Downloads and the browser version: <https://f29rx.github.io/>
 
-No Kickstart ROM is needed, but the game's disk is. It is not part of this
+No Kickstart ROM, BIOS or DOS is needed, but the game is. It is not part of this
 repository and must not be committed.
 
 ## Run
@@ -23,8 +24,10 @@ or `nix run . -- DISK` in a checkout, or, with SDL3 and zlib installed
     cmake -B build && cmake --build build
     build/f29rx DISK
 
-DISK is an ADF image, a ZIP file with it inside, or a directory. Without it, a
-disk in the current directory is used; if there is none, a window says so.
+DISK is an ADF image, a ZIP file with it inside, or a directory. For the DOS
+version it is the directory with `RETAL.00`, `RETAL.01` and the `.EXE` file, not
+packed. Without DISK, a game in the current directory is used; if there is none, a
+window says so. If both versions are found, `--amiga` and `--dos` choose one.
 `[cr SKR]` is the version that works. `[cr QTX]` does not start. `--help` shows
 all options.
 
@@ -58,6 +61,8 @@ The names A, B, X and Y below are the Xbox arrangement. A PlayStation pad
 shows Cross, Circle, Square and Triangle, and a Nintendo pad swaps the
 letters. The card drawn around the screen uses whichever the pad reports.
 
+The DOS version has the same keys, except those in brackets.
+
 | | Keyboard | Gamepad |
 |---|---|---|
 | fly | cursor keys | left stick |
@@ -65,13 +70,13 @@ letters. The card drawn around the screen uses whichever the pad reports.
 | fire | Space, right Ctrl | right trigger, A |
 | next weapon | Return | B |
 | lock a target | T | X |
-| drop the lock | X | Y |
+| drop the lock | X [Backspace] | Y |
 | brakes, flaps, gear | B, F, G | D-pad up, left, down |
-| level the plane | Home (Help) | D-pad right |
-| chaff, flare | keypad 0 and . | left and right stick buttons |
+| level the plane | Home (Help) [A: autopilot] | D-pad right |
+| chaff, flare | keypad 0 and . [C and V] | left and right stick buttons |
 | displays 1, 2, 3 | 1, 2, 3 | RB + D-pad left, up, right |
 | stealth | S | RB + D-pad down |
-| afterburner | 8 | LB + A |
+| afterburner | 8 [Z] | LB + A |
 | radar range | R | LB + B |
 | cockpit front, rear, left, right | F1, F2, F3, F4 | LB + X cycles them |
 | HUD | H | LB + Y |
@@ -117,4 +122,5 @@ and write"; without it the page is updated nightly.
 
 ## Licence
 
-GPL-3.0-or-later. *F-29 Retaliator* itself belongs to its owners.
+GPL-3.0-or-later. `third_party/nuked-opl3`, the emulated AdLib chip, is by
+Nuke.YKT and under the LGPL 2.1 or later. *F-29 Retaliator* itself belongs to its owners.

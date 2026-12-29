@@ -22,6 +22,8 @@ the HUD, with the flight and systems controls on panels to its left and right an
 the short brief below like a kneeboard, all turned to the pilot; the displays stay
 in view.
 
+Both cockpits work with the DOS version too, whose panel looks a little different.
+
 The 3D cockpit also works without a headset: **F12 → 3D scenes: high resolution →
 Cockpit: 3D**. Hold the right mouse button (or the left trigger, with the right
 stick) to look around.

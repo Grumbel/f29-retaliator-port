@@ -85,13 +85,18 @@ void Machine::run_line() {
 void Machine::run_frame() {
   repeat_key();
   for (line_ = 0; line_ < LINES && !halted_; ++line_) {
-    if (line_ == VISIBLE) vga_.draw(fb_);
+    if (line_ == VISIBLE) draw();
     if (line_ == RETRACE) vga_.retrace();
     run_line();
   }
   line_ = 0;
   ++frame_count_;
   finish_frame();
+}
+
+void Machine::draw() {
+  vga_.draw(fb_);
+  picture_start_ = vga_.shown();
 }
 
 void Machine::finish_frame() {
@@ -328,7 +333,7 @@ bool Machine::load_state(std::vector<uint8_t> data) {
   }
   set_cpu_speed(speed);
   pit_.audio.clear();
-  if (ok) vga_.draw(fb_);
+  if (ok) draw();
   return ok;
 }
 

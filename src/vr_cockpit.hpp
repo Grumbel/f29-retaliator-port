@@ -366,7 +366,8 @@ struct CockpitInterior : Cockpit {
 //
 // Panel coordinates are pixels of the original 320x200 screen (columns 0..320,
 // rows 110..200). Both COCKPIT.RAW (F-29 FSW) and COCKPIT2.RAW (F-22 ATF) place
-// all 11 live displays and annunciators at these exact coordinates.
+// all 11 live displays and annunciators at these exact coordinates. The DOS version
+// has one panel for both planes, a little different: `dos` takes the pictures from there.
 struct F29Panel : CockpitInterior {
   struct Vertex {
     Point p;
@@ -416,7 +417,7 @@ struct F29Panel : CockpitInterior {
     return {along, -.180f - down * ct + out * st, .72f - down * st - out * ct};
   }
 
-  F29Panel() {
+  explicit F29Panel(bool dos = false) : dos_(dos) {
     tub();
     canopy();
     seat();
@@ -424,33 +425,35 @@ struct F29Panel : CockpitInterior {
     glareshield();
 
     // Three multi-function displays (Left: Display 1, Center: Display 2, Right: Display 3).
-    mfd({32, 143, 97, 198}, 0, false, true);
-    mfd({126, 143, 195, 198}, 0, true, true);
-    mfd({224, 143, 289, 198}, 0, false, true);
+    mfd({32, 143, 97, 198}, {32, 145, 97, 199}, 0, false, true);
+    mfd({126, 143, 195, 198}, {128, 145, 193, 199}, 0, true, true);
+    mfd({224, 143, 289, 198}, {224, 145, 288, 199}, 0, false, true);
 
     // Upper left wing: STALL lamp, Power/Fuel bar gauges, ARM lamp.
-    instrument({31, 112, 56, 126}, 0, 2.f);
-    instrument({59, 112, 89, 128}, 0, 2.f);
-    instrument({92, 113, 108, 135}, 0, 2.5f);
-    instrument({0, 141, 29, 152}, -4, 1.5f);
+    instrument({31, 112, 56, 126}, {32, 114, 56, 127}, 0, 2.f);
+    instrument({59, 112, 89, 128}, {60, 116, 89, 132}, 0, 2.f);
+    instrument({92, 113, 108, 135}, {93, 114, 107, 136}, 0, 2.5f);
+    instrument({0, 141, 29, 152}, {0, 143, 29, 154}, -4, 1.5f);
     // Below it the GEAR, FLAP and BRKS lamps, which the game draws only when they are lit.
-    instrument({0, 153, 22, 198}, 0, 2.f);
+    instrument({0, 153, 22, 198}, {0, 154, 22, 199}, 0, 2.f);
 
     // Center upper console: 6 warning annunciators (FUE/ENG/ALT/RD/WEP/COM) + message strip.
-    instrument({112, 116, 207, 127}, 0, 2.2f);
-    instrument({116, 131, 204, 140}, 0, 1.8f);
+    instrument({112, 116, 207, 127}, {112, 119, 207, 130}, 0, 2.2f);
+    instrument({116, 131, 204, 140}, {117, 133, 204, 142}, 0, 1.8f);
 
     // Upper right wing: right status box, round convex RWR scope, THREAT lamp, RUN lamp.
-    instrument({212, 112, 224, 136}, 0, 2.5f);
+    instrument({212, 112, 224, 136}, {213, 114, 224, 138}, 0, 2.5f);
     rwr_scope();
-    instrument({256, 112, 289, 128}, 0, 2.f);
-    instrument({296, 141, 319, 152}, 4, 1.5f);
+    instrument({256, 112, 289, 128}, {257, 115, 288, 133}, 0, 2.f);
+    instrument({296, 141, 319, 152}, {296, 141, 319, 150}, 4, 1.5f);
     guarded_switch();
 
     hud_combiner();
   }
 
 private:
+  const bool dos_;
+
   struct Rect {
     float l, t, r, b;
     Rect grow(float n) const { return {l - n, t - n, r + n, b + n}; }
@@ -522,11 +525,12 @@ private:
     }
   }
 
-  void instrument(Rect source, float dx, float h = 2.f) {
+  // `place` is where it is in the Amiga version, `dos` in the DOS version.
+  void instrument(Rect place, Rect dos, float dx, float h = 2.f) {
     using namespace cockpit_paint;
-    const Rect r{source.l + dx, source.t, source.r + dx, source.b};
+    const Rect r{place.l + dx, place.t, place.r + dx, place.b};
     raised(dark, r.grow(1.4f), r.grow(.9f), h);
-    face_uv(r, source, h + .15f);
+    face_uv(r, dos_ ? dos : place, h + .15f);
   }
 
   void face_uv(Rect r, Rect source, float h) {
@@ -540,13 +544,13 @@ private:
   }
 
   // Multi-function display with deep bezel and tactile softkey buttons.
-  void mfd(Rect source, float dx, bool left_keys, bool right_keys) {
+  void mfd(Rect place, Rect dos, float dx, bool left_keys, bool right_keys) {
     using namespace cockpit_paint;
-    const Rect r{source.l + dx, source.t, source.r + dx, source.b};
+    const Rect r{place.l + dx, place.t, place.r + dx, place.b};
     const Rect frame{r.l - (left_keys ? 7.f : 3.f), r.t - 3.5f, r.r + (right_keys ? 7.f : 3.f), r.b + 2.5f};
     raised(dark, frame.grow(.8f), frame, 3.8f);
     raised(black, r.grow(.9f), r.grow(.5f), 4.1f, 3.8f);
-    face_uv(r, source, 4.2f);
+    face_uv(r, dos_ ? dos : place, 4.2f);
     auto key = [&](float x, float y) {
       const Rect k{x - 2.0f, y - 2.2f, x + 2.0f, y + 2.2f};
       raised(light, k, k.grow(-.4f), 5.6f, 3.8f);
@@ -583,7 +587,7 @@ private:
     auto dial = [&](int i, float radius, float h) -> Vertex {
       const float a = float(i % steps) * 2.f * PI_F / steps;
       const float x = cx + radius * std::cos(a), y = cy + radius * std::sin(a);
-      return {position(x, y, h), x, y};
+      return {position(x, y, h), x - (dos_ ? .5f : 0.f), y + (dos_ ? 1.f : 0.f)};
     };
     const Point behind = position(cx, cy, -100);
     for (int i = 0; i < steps; ++i) {

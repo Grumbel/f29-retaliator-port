@@ -740,11 +740,12 @@ void GlView::vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<f
     return int(mesh.paint.size());
   };
 
-  if (!interior_count_ || interior_modelled_ != modelled || hybrid_dims_ != dims) {
+  if (!interior_count_ || interior_modelled_ != modelled || interior_dos_ != frame.dos_panel() || hybrid_dims_ != dims) {
     interior_modelled_ = modelled;
+    interior_dos_ = frame.dos_panel();
     hybrid_dims_ = dims;
     if (modelled) {
-      vr::F29Panel panel;
+      vr::F29Panel panel(interior_dos_);
       instruments_ = std::move(panel.glass);
       interior_count_ = upload_mesh(interior_vbo_, panel, GL_STATIC_DRAW);
     } else {

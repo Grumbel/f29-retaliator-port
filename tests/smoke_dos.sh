@@ -4,7 +4,8 @@
 #
 # The same for the DOS version as tests/smoke.sh for the Amiga's: through the
 # menus, a flight, a savestate that must go on like the run it was made in, sound,
-# and the pilots' log.
+# the pilots' log, and in all four theatres native 3D scenes that look like the
+# original's and do not change the game.
 # Usage: tests/smoke_dos.sh DIRECTORY [OUTDIR]     (F29 names the program to test)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,5 +35,18 @@ pids=()
 rm -rf "$out/log/saved"
 ( { echo "0 load ../flight/menu.state"; echo "5 key Escape"; echo "105 key Y"; echo "1000 quit"; } | play log --save-dir "$out/log/saved"
   [ -s "$(ls "$out"/log/saved/dos-*.log 2>/dev/null)" ] || fail "the pilots' log was not saved" ) & pids+=($!)
+theatre() (
+  { echo "0 load ../flight/menu.state"; echo "1 key 2"; echo "+200 key $1"; echo "+300 key 6"; echo "+500 key Space"
+    echo "+200 set native $2"; echo "+0 set smooth 0"; echo "+0 set distance 1"; echo "+1 joy dr"; echo "+20 joy -"
+    for view in F1 F5 F6; do
+      echo "+1 key $view"; echo "+60 shot $view.ppm"; [ "$2" = 0 ] || echo "+0 view $view-native.ppm"
+    done
+    echo "+0 ram end.ram"; echo "+1 quit"; } | play "theatre$1-$2" --no-save
+)
+for i in 1 2 3 4; do
+  ( theatre $i 0 & theatre $i 1; wait $!
+    cmp "$out/theatre$i"-{0,1}/end.ram
+    python3 -I "$here/same_scene.py" "$out/theatre$i-1"/F{1,5,6}.ppm ) & pids+=($!)
+done
 for pid in "${pids[@]}"; do wait "$pid"; done
 echo "PASS: screenshots in $out"

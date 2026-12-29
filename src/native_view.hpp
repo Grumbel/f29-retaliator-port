@@ -61,9 +61,13 @@ protected:
   virtual uint32_t shown_screen() const = 0;
   virtual std::array<uint32_t, 16> palette(size_t y) const = 0;
 
+  // What differs from the Amiga version in a recorded scene.
+  virtual void adjust(did::Frame&) const {}
+
   // The game is about to draw a scene to a screen buffer; what it draws next is
   // the HUD; that is done; and it is about to show the buffer.
-  void record(uint32_t screen);
+  // `drawn` has the original's colours of the scene, if it has been drawn already.
+  void record(uint32_t screen, std::vector<uint8_t> drawn = {});
   bool begin_hud(uint32_t screen);  // false if there is no scene
   void end_hud() { hud_screen_ = nullptr; }
   void hud_pixel(int x, int y);
@@ -85,7 +89,7 @@ private:
 
   Computer& machine_;
   Config config_;
-  std::array<Screen, 2> screens_;
+  std::array<Screen, 3> screens_;  // the PC has three pages
   Screen* hud_screen_ = nullptr;
   did::Frame now_, from_, to_;  // to_ is the last step of the game
   bool moving_ = false;         // from_ and to_ are valid

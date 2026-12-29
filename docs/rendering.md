@@ -431,6 +431,50 @@ does not depend on the distance.
   from the smaller.
 * Rounding can take a span past X 319, into the next row.
 
+## The DOS version of F-29
+
+The same engine in 16-bit code, with little-endian data. `src/native_pc.cpp`
+translates each scene to the layout above, at the addresses of the Amiga version,
+so that `src/did` draws both. Offsets are in the program's segment (CS = DS, at
+$810 when loaded by the port), nodes are in SS, models in the segment at [fc1a].
+
+| | DOS | Amiga |
+|---|---|---|
+| Main loop, tree traversal | efb9, f031 | $80ce, $8232 |
+| HUD after its frame, page flip | aacd, 635a | $162be, $8518 |
+| Root, hidden objects | [3338], [3315] | $a6ce, $a6d2 |
+| Camera, matrix | written into the instructions at 3254–32cb | $8e04, $8e10 |
+| Maximum X, height, centre X, Y | [5c7], [54a], [c154], [c14a] | $9eb6 |
+| Draw static, rotated, shadow, explosion | bb8b, bb3e, bb46, ba77 | $89d6, $8a46, $8ab6, $24cbe |
+| Roots of the scenery | list of pointers at 30d8, ends with 0 | ($28082) |
+| View | [a720]: 0–3 ahead, rear, left, right; 4–c outside | $11abe, $11ac4 |
+| Ground dots | a17c, key X, colour 2 or 7 by height | $2497c |
+
+A node has next at +8, the farther ones at +a, the position at +c, that in camera
+space at +18, angles at +24, the model at +2a, the routine at +2c, flags in the
+byte at +32, the start time of an explosion at +33 and the matrix at +35. The k-d
+tree's links are at +4 and +6. Clouds are in a list of their own (3473); the wind at
+[34d8] and [34e0] is subtracted from their X and Z.
+
+A model has two pairs of threshold and colour byte, then four of threshold and
+distance to the mesh, counted from the threshold. The depth is halved before the
+comparison, unless key D has replaced the shift at bba9. A mesh has the number of
+vertices − 1 in a byte ($ff: a point, its colour follows), the vertices and the
+program. Commands are bytes: 00 to 14 as on the Amiga, but with a bit mask instead of
+a bit number; 1c line (colour), 20 circle (style, centre, scale word), 24 triangle,
+28 quadrilateral, 2c polygon (count, style). Vertex references are six times a
+**zero-based** number, and distances count from their own word.
+
+Styles have the numbers of the Amiga, with the colours at 9b8 of the models'
+segment. The palette is in another order (`COLOUR` in `native_pc.cpp`); only styles 2
+and 24 have other colours. The table at bb0e has eight sizes of explosions: offset of
+the first picture, distance to the next, half the width and height. A picture has
+five bytes for eight pixels, the mask and four planes; offsets are times 5/4.
+
+The three pages are at A000, A200 and A400. The port compares a finished picture with
+a copy of the page made at f034, right after the traversal, instead of using `Exact`.
+`tests/smoke_dos.sh` compares native and original pictures in all theatres.
+
 ## Work plan
 
 Done:
