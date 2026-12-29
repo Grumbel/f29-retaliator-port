@@ -8,11 +8,21 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <numbers>
 #include <type_traits>
 #include <vector>
 
 #if defined(F29_OPENXR)
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX 1
+#endif
+#include <windows.h>
+#include <unknwn.h>
+#undef near
+#define XR_USE_PLATFORM_WIN32
+#define XR_USE_GRAPHICS_API_OPENGL
+#else
 struct _XDisplay;
 typedef struct _XDisplay Display;
 typedef struct __GLXFBConfigRec* GLXFBConfig;
@@ -25,10 +35,13 @@ typedef unsigned int EGLenum;
 #define XR_USE_PLATFORM_XLIB
 #define XR_USE_PLATFORM_EGL
 #define XR_USE_GRAPHICS_API_OPENGL
+#endif
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
+#if !defined(_WIN32)
 #include <dlfcn.h>
+#endif
 #endif
 
 namespace vr {
@@ -123,6 +136,28 @@ bool load_gl(GetProc p, GL& gl, std::string& err) {
 }
 
 #if defined(F29_OPENXR)
+#if defined(_WIN32)
+// SDL loads opengl32.dll dynamically; read the current WGL context from it.
+template <typename F>
+F wgl_function(const char* name) {
+  if (HMODULE mod = GetModuleHandleA("opengl32.dll"))
+    return reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(mod, name)));
+  return nullptr;
+}
+
+bool current_wgl(XrGraphicsBindingOpenGLWin32KHR& b) {
+  auto get_context = wgl_function<HGLRC (WINAPI*)()>("wglGetCurrentContext");
+  auto get_dc = wgl_function<HDC (WINAPI*)()>("wglGetCurrentDC");
+  if (!get_context || !get_dc) return false;
+  HGLRC ctx = get_context();
+  HDC dc = get_dc();
+  if (!ctx || !dc) return false;
+  b = {XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR};
+  b.hDC = dc;
+  b.hGLRC = ctx;
+  return true;
+}
+#else
 void* gl_library_symbol(const char* name) {
   if (void* p = dlsym(RTLD_DEFAULT, name)) return p;
   for (const char* lib : {"libGLX.so.0", "libGL.so.1", "libEGL.so.1"}) {
@@ -185,6 +220,7 @@ bool current_egl(XrGraphicsBindingEGLMNDX& b) {
   }
   return true;
 }
+#endif
 
 std::string xr_error(XrInstance instance, const char* what, XrResult r) {
   char name[XR_MAX_RESULT_STRING_SIZE] = {};
@@ -274,6 +310,13 @@ struct Session::Impl {
 
 #if defined(F29_OPENXR)
 bool Session::Impl::init_xr(std::string& err) {
+#if defined(_WIN32)
+  XrGraphicsBindingOpenGLWin32KHR wgl{};
+  if (!current_wgl(wgl)) {
+    err = "the window has no current OpenGL/WGL context";
+    return false;
+  }
+#else
   XrGraphicsBindingOpenGLXlibKHR glx{};
   XrGraphicsBindingEGLMNDX egl{};
   const bool use_glx = current_glx(glx);
@@ -286,6 +329,7 @@ bool Session::Impl::init_xr(std::string& err) {
   // SteamVR loads these by name; preload from our RUNPATH first.
   for (const char* lib : {"libuuid.so.1", "libGL.so.1", "libEGL.so.1", "libvulkan.so.1"})
     dlopen(lib, RTLD_NOW | RTLD_GLOBAL);
+#endif
 
   uint32_t n = 0;
   XrResult r = xrEnumerateInstanceExtensionProperties(nullptr, 0, &n, nullptr);
@@ -305,6 +349,7 @@ bool Session::Impl::init_xr(std::string& err) {
     return false;
   }
   enable.push_back(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
+#if !defined(_WIN32)
   if (use_egl) {
     if (!has(XR_MNDX_EGL_ENABLE_EXTENSION_NAME)) {
       err = "the window uses EGL (Wayland?), which this OpenXR runtime does not support "
@@ -313,6 +358,7 @@ bool Session::Impl::init_xr(std::string& err) {
     }
     enable.push_back(XR_MNDX_EGL_ENABLE_EXTENSION_NAME);
   }
+#endif
 
   XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
   std::snprintf(ici.applicationInfo.applicationName, XR_MAX_APPLICATION_NAME_SIZE, "F-29 Retaliator");
@@ -359,7 +405,11 @@ bool Session::Impl::init_xr(std::string& err) {
     blend = modes[0];
 
   XrSessionCreateInfo sci{XR_TYPE_SESSION_CREATE_INFO};
+#if defined(_WIN32)
+  sci.next = static_cast<const void*>(&wgl);
+#else
   sci.next = use_glx ? static_cast<const void*>(&glx) : static_cast<const void*>(&egl);
+#endif
   sci.systemId = system;
   r = xrCreateSession(instance, &sci, &session);
   if (XR_FAILED(r)) {
@@ -421,7 +471,12 @@ bool Session::Impl::init_xr(std::string& err) {
     if (!make_eye(e, int(ci.width), int(ci.height), err)) return false;
   }
   description = std::string("OpenXR, ") + ip.runtimeName + ", " + sp.systemName + ", " + std::to_string(eye[0].w) +
-                "x" + std::to_string(eye[0].h) + " per eye, " + (use_glx ? "GLX" : "EGL") +
+                "x" + std::to_string(eye[0].h) + " per eye, " +
+#if defined(_WIN32)
+                "WGL" +
+#else
+                (use_glx ? "GLX" : "EGL") +
+#endif
                 (opt.stereo ? ", stereo" : ", mono");
   sim = false;
   return true;
@@ -547,7 +602,8 @@ Session::Step Session::begin_frame(HeadView& head) {
   double fov[2][4];
   const int size[2][2] = {{s.eye[0].w, s.eye[0].h}, {s.eye[1].w, s.eye[1].h}};
   if (s.sim) {
-    const double k = std::numbers::pi / 180.0, half = std::clamp(double(s.opt.fov), 10.0, 170.0) * k / 2;
+    constexpr double PI = 3.14159265358979323846;
+    const double k = PI / 180.0, half = std::clamp(double(s.opt.fov), 10.0, 170.0) * k / 2;
     double pos[2][3];
     const bool own = s.eye_override < 0;
     const double ipd = own ? double(s.opt.ipd) : double(s.eye_override);

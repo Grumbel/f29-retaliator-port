@@ -29,6 +29,7 @@ struct Settings {
   void load(const std::filesystem::path& path) {
     std::ifstream in(path);
     for (std::string line; std::getline(in, line);) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
       const size_t eq = line.find('=');
       if (eq == std::string::npos) continue;
       each([&](const char* key, int& value, int least, int most) {
@@ -46,10 +47,20 @@ struct Settings {
 };
 
 // $XDG_<name>_HOME/f29-retaliator, or below the home directory; empty if unknown.
+// On Windows the two XDG names map to %APPDATA% and %LOCALAPPDATA%.
 inline std::filesystem::path user_dir(const char* variable, const char* fallback) {
-  const char* xdg = std::getenv(variable);
-  const char* home = std::getenv("HOME");
-  if (xdg && *xdg) return std::filesystem::path(xdg) / "f29-retaliator";
-  if (home && *home) return std::filesystem::path(home) / fallback / "f29-retaliator";
+  if (const char* xdg = std::getenv(variable); xdg && *xdg)
+    return std::filesystem::path(xdg) / "f29-retaliator";
+#ifdef _WIN32
+  (void)fallback;
+  const bool config = std::string(variable) == "XDG_CONFIG_HOME";
+  const char* win = std::getenv(config ? "APPDATA" : "LOCALAPPDATA");
+  if (!win || !*win) win = std::getenv("APPDATA");
+  if (!win || !*win) win = std::getenv("USERPROFILE");
+  if (win && *win) return std::filesystem::path(win) / "f29-retaliator";
+#else
+  if (const char* home = std::getenv("HOME"); home && *home)
+    return std::filesystem::path(home) / fallback / "f29-retaliator";
+#endif
   return {};
 }

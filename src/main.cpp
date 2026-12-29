@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // F-29 Retaliator: command line.
+// Before every include: SDL otherwise renames main() to SDL_main, which on
+// Windows makes its startup call WinMain.
+#define SDL_MAIN_HANDLED
 #include "frontend.hpp"
+
+#include <SDL3/SDL_main.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -10,14 +15,19 @@
 #include <memory>
 #include <string>
 
+#ifndef F29_VERSION
+#define F29_VERSION "dev"
+#endif
+
 namespace {
 
 void usage(FILE* out) {
   fprintf(out,
-          "Usage: f29-retaliator [options] DISK\n"
+          "Usage: f29-retaliator [options] [DISK]\n"
           "\n"
           "DISK is the original Amiga disk: an ADF image, a ZIP file with it inside, or a\n"
           "directory. If there are several versions, one that is known to work is used.\n"
+          "With no DISK, an ADF or ZIP file in the current directory is used.\n"
           "\n"
           "  --ntsc               60 Hz NTSC Amiga (default: 50 Hz PAL)\n"
           "  --cpu-speed N        N times the speed of the Amiga 500's CPU (1-16); also makes\n"
@@ -32,6 +42,7 @@ void usage(FILE* out) {
           "  --save-dir DIR       where changes to the disk and savestates are kept\n"
           "                       (default: $XDG_DATA_HOME/f29-retaliator)\n"
           "  --no-save            discard changes to the disk\n"
+          "  --version            print the version and exit\n"
           "\n"
           "Testing:\n"
           "  --headless           no window and no sound, as fast as possible\n"
@@ -61,6 +72,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
       return int(n);
     };
     if (a == "-h" || a == "--help") { usage(stdout); std::exit(0); }
+    else if (a == "--version") { puts("f29-retaliator " F29_VERSION); std::exit(0); }
     else if (a == "--ntsc") opt.machine.video = amiga::Video::NTSC;
     else if (a == "--cpu-speed") opt.cpu_speed = std::min(number(), amiga::MAX_CPU_SPEED);
     else if (a == "--disk-speed") opt.machine.disk_speed = number();
@@ -90,7 +102,8 @@ bool parse_args(int argc, char** argv, Options& opt) {
     else if (a.size() > 1 && a[0] == '-') { fprintf(stderr, "f29-retaliator: unknown option %s\n", a.c_str()); return false; }
     else opt.disks.push_back(a);
   }
-  return !opt.disks.empty();
+  if (opt.disks.empty()) opt.disks.push_back(".");
+  return true;
 }
 
 }  // namespace

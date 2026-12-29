@@ -15,11 +15,12 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
-#include <numbers>
 #include <stdexcept>
 #include <vector>
 
 namespace vr {
+
+inline constexpr float PI_F = 3.14159265358979323846f;
 
 namespace cockpit_paint {
 // F-29 Retaliator's warm titanium/khaki-grey cockpit aesthetic with hazard accents.
@@ -134,7 +135,7 @@ struct Cockpit {
       box(dark, {s * .27f, -1.f, rear}, {s * .51f, -.44f, .42f});
     }
     auto arc = [=](int i, float r, float dz) -> Point {
-      const float a = float(i) * std::numbers::pi_v<float> / 20;
+      const float a = float(i) * PI_F / 20;
       return {half_w * r * std::cos(a), sill_y + .62f * r * std::sin(a), front - .24f * std::sin(a) + dz};
     };
     for (int i = 0; i < 20; ++i) {
@@ -268,7 +269,7 @@ struct CockpitInterior : Cockpit {
     constexpr int steps = 20;
     constexpr float base = -.19f, front = .73f;
     auto arc = [](int i, float r, float dz) -> Point {
-      const float a = float(i) * std::numbers::pi_v<float> / steps;
+      const float a = float(i) * PI_F / steps;
       return {width * r * std::cos(a), base + .62f * r * std::sin(a), front - .26f * std::sin(a) + dz};
     };
     for (int i = 0; i < steps; ++i) {
@@ -462,7 +463,7 @@ private:
     raised(dark, Rect{225.f, 111.f, 255.f, 139.f}.grow(.5f), {225.f, 111.f, 255.f, 139.f}, 2.f);
     constexpr int steps = 24;
     auto dial = [&](int i, float radius, float h) -> Vertex {
-      const float a = float(i % steps) * 2.f * std::numbers::pi_v<float> / steps;
+      const float a = float(i % steps) * 2.f * PI_F / steps;
       const float x = cx + radius * std::cos(a), y = cy + radius * std::sin(a);
       return {position(x, y, h), x, y};
     };

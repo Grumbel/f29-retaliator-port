@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 # SPDX-License-Identifier: GPL-3.0-or-later
 {
-  description = "F-29 Retaliator - port of the Amiga game to Linux";
+  description = "F-29 Retaliator - port of the Amiga game";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -13,14 +13,32 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         lib = pkgs.lib;
+        # VERSION is the only place the version is written. A -dev version
+        # gains .<revCount>+g<shortRev> (revCount or 0 when the clone is shallow).
+        versionBase = lib.fileContents ./VERSION;
+        gitRev = self.shortRev or self.dirtyShortRev or "dirty";
+        version =
+          if lib.hasInfix "-dev" versionBase
+          then "${versionBase}.${toString (self.revCount or 0)}+g${gitRev}"
+          else versionBase;
         vrRuntimeLibs = with pkgs; [ libuuid libglvnd vulkan-loader ];
+        zlibSrc = pkgs.srcOnly pkgs.zlib;
+        win = import ./nix/windows.nix { inherit pkgs version; source = self; };
+        wasm = import ./nix/wasm.nix {
+          inherit pkgs version zlibSrc;
+          source = self;
+          sdlSrc = pkgs.sdl3.src;
+          sdlVersion = pkgs.sdl3.version;
+        };
+        r36s = import ./nix/r36s.nix { inherit pkgs version; source = self; };
         f29-retaliator = pkgs.stdenv.mkDerivation {
           pname = "f29-retaliator";
-          version = "0.1.0";
+          inherit version;
           src = self;
           nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
           nativeCheckInputs = [ pkgs.python3 ];
           buildInputs = [ pkgs.sdl3 pkgs.zlib pkgs.openxr-loader ];
+          cmakeFlags = [ "-DPROJECT_VERSION_FULL=${version}" ];
           doCheck = true;
           # --vr with SteamVR: its runtime loads these by name and does not
           # know the store (src/vr.cpp loads them first).
@@ -34,9 +52,27 @@
             platforms = lib.platforms.linux;
           };
         };
+        packages = {
+          default = f29-retaliator;
+          inherit f29-retaliator;
+          f29-retaliator-win64 = win.win64;
+          f29-retaliator-win64-zip = win.win64Zip;
+          sdl3-wasm = wasm.sdl3Wasm;
+          f29-retaliator-wasm = wasm.f29Wasm;
+          arkos-sysroot = r36s.sysroot;
+          sdl3-r36s = r36s.sdl3;
+          f29-retaliator-r36s = r36s.r36s;
+          f29-retaliator-r36s-portmaster = r36s.portmaster;
+          f29-retaliator-r36s-portmaster-zip = r36s.portmasterZip;
+        };
+        f29Packages = lib.filterAttrs (name: _: lib.hasPrefix "f29-retaliator" name) packages;
       in {
-        packages.default = f29-retaliator;
-        checks.build = f29-retaliator;
+        inherit packages;
+        apps = {
+          f29-retaliator-wasm = wasm.serveApp;
+          f29-retaliator-win64 = win.win64App;
+        };
+        checks.default = pkgs.linkFarm "f29-retaliator-packages" f29Packages;
         devShells.default = pkgs.mkShell {
           inputsFrom = [ f29-retaliator ];
           packages = [ (pkgs.python3.withPackages (p: [ p.capstone ])) ];

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace did {
 
@@ -101,10 +100,11 @@ void Painter::circle(int style, int center, int32_t scale) {
   const double r = scale / c.z - 0.5;
   if (r <= 0) return;
   const double rx = r * proj_.pixel_x, ry = r * proj_.pixel_y;
+  constexpr double PI = 3.14159265358979323846;
   constexpr int CORNERS = 48;
   points_.clear();
   for (int i = 0; i < CORNERS; ++i) {
-    const double a = 2 * std::numbers::pi * i / CORNERS;
+    const double a = 2 * PI * i / CORNERS;
     points_.push_back({p.x + rx * std::cos(a), p.y + ry * std::sin(a)});
   }
   fill(points_, style);

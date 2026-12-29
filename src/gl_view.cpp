@@ -3,7 +3,12 @@
 
 #include "gl_view.hpp"
 
+#ifdef F29_GLES
+#include <GLES3/gl3.h>
+#else
 #include <SDL3/SDL_opengl.h>
+#include <SDL3/SDL_opengl_glext.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +21,15 @@ namespace {
 
 constexpr int SAMPLES = 8;
 
-constexpr const char* IMAGE_VERTEX = R"(#version 330 core
+#ifdef F29_GLES
+#define F29_GLSL_VERT "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#define F29_GLSL_FRAG "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+#else
+#define F29_GLSL_VERT "#version 330 core\n"
+#define F29_GLSL_FRAG "#version 330 core\n"
+#endif
+
+constexpr const char* IMAGE_VERTEX = F29_GLSL_VERT R"(
 uniform vec4 at;
 out vec2 uv;
 void main() {
@@ -25,7 +38,7 @@ void main() {
   p = at.xy + p * at.zw;
   gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
 })";
-constexpr const char* IMAGE_FRAGMENT = R"(#version 330 core
+constexpr const char* IMAGE_FRAGMENT = F29_GLSL_FRAG R"(
 uniform sampler2D image;
 uniform float opaque;
 in vec2 uv;
@@ -35,7 +48,7 @@ void main() {
   colour.a = max(colour.a, opaque);  // or the desktop would shine through
 })";
 
-constexpr const char* SCENE_VERTEX = R"(#version 330 core
+constexpr const char* SCENE_VERTEX = F29_GLSL_VERT R"(
 uniform vec2 size;
 uniform float flip_y;
 layout(location = 0) in vec2 position;
@@ -46,12 +59,12 @@ void main() {
   vec2 ndc = position / size * 2.0 - 1.0;
   gl_Position = vec4(ndc.x, ndc.y * flip_y, 0.0, 1.0);
 })";
-constexpr const char* SCENE_FRAGMENT = R"(#version 330 core
+constexpr const char* SCENE_FRAGMENT = F29_GLSL_FRAG R"(
 flat in vec4 fill;
 out vec4 colour;
 void main() { colour = fill; })";
 
-constexpr const char* VR_IMAGE_VERTEX = R"(#version 330 core
+constexpr const char* VR_IMAGE_VERTEX = F29_GLSL_VERT R"(
 layout(location = 0) in vec3 pos;
 layout(location = 1) in vec2 uv;
 uniform mat3 clip;
@@ -62,7 +75,7 @@ void main() {
   vec3 c = clip * pos;
   gl_Position = vec4(c.xy, near_z > 0.0 ? c.z - 2.0 * near_z : 0.0, c.z);
 })";
-constexpr const char* VR_IMAGE_FRAGMENT = R"(#version 330 core
+constexpr const char* VR_IMAGE_FRAGMENT = F29_GLSL_FRAG R"(
 uniform sampler2D image;
 uniform vec4 tex_info;  // texture size, output pixels per texel
 in vec2 v_uv;
@@ -75,7 +88,7 @@ void main() {
   colour = texture(image, (i + f + 0.5) / tex_info.xy);
 })";
 
-constexpr const char* COCKPIT_VERTEX = R"(#version 330 core
+constexpr const char* COCKPIT_VERTEX = F29_GLSL_VERT R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_paint;
 uniform mat3 u_clip;
@@ -90,7 +103,7 @@ void main() {
   vec3 c = u_clip * (u_m * (a_pos + u_off));
   gl_Position = vec4(c.xy, c.z - 2.0 * u_near, c.z);
 })";
-constexpr const char* COCKPIT_FRAGMENT = R"(#version 330 core
+constexpr const char* COCKPIT_FRAGMENT = F29_GLSL_FRAG R"(
 in vec3 v_pos;
 in vec3 v_paint;
 uniform vec4 u_light;  // seat-space sun direction, w < 0 for unlit exterior/hybrid
@@ -115,7 +128,7 @@ void main() {
 
 struct SceneVertex {
   float x, y;
-  uint32_t argb;
+  uint32_t abgr;  // R, G, B, A bytes in little-endian memory (GL_RGBA / ES 3.0 compatible)
 };
 
 // Collects triangles in the order in which they are to be painted.
@@ -128,7 +141,8 @@ public:
 
   void fill(const std::vector<did::Point>& p, int style) override {
     const uint32_t c = colours_[size_t(style)];
-    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), c}); };
+    const uint32_t abgr = (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16);
+    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), abgr}); };
     for (size_t i = 2; i < p.size(); ++i) {
       add(p[0]);
       add(p[i - 1]);
@@ -144,11 +158,47 @@ private:
 
 }  // namespace
 
+#ifdef F29_GLES
+#define GL_FUNCTIONS(F) \
+  F(decltype(&::glCreateShader), CreateShader) F(decltype(&::glShaderSource), ShaderSource) \
+  F(decltype(&::glCompileShader), CompileShader) F(decltype(&::glGetShaderiv), GetShaderiv) \
+  F(decltype(&::glGetShaderInfoLog), GetShaderInfoLog) F(decltype(&::glDeleteShader), DeleteShader) \
+  F(decltype(&::glCreateProgram), CreateProgram) F(decltype(&::glAttachShader), AttachShader) \
+  F(decltype(&::glLinkProgram), LinkProgram) F(decltype(&::glGetProgramiv), GetProgramiv) \
+  F(decltype(&::glGetProgramInfoLog), GetProgramInfoLog) F(decltype(&::glUseProgram), UseProgram) \
+  F(decltype(&::glGetUniformLocation), GetUniformLocation) \
+  F(decltype(&::glUniform1i), Uniform1i) F(decltype(&::glUniform1f), Uniform1f) \
+  F(decltype(&::glUniform2f), Uniform2f) F(decltype(&::glUniform3f), Uniform3f) \
+  F(decltype(&::glUniform4f), Uniform4f) F(decltype(&::glUniformMatrix3fv), UniformMatrix3fv) \
+  F(decltype(&::glGenVertexArrays), GenVertexArrays) F(decltype(&::glBindVertexArray), BindVertexArray) \
+  F(decltype(&::glGenBuffers), GenBuffers) F(decltype(&::glBindBuffer), BindBuffer) \
+  F(decltype(&::glBufferData), BufferData) \
+  F(decltype(&::glEnableVertexAttribArray), EnableVertexAttribArray) \
+  F(decltype(&::glVertexAttribPointer), VertexAttribPointer) \
+  F(decltype(&::glGenFramebuffers), GenFramebuffers) F(decltype(&::glBindFramebuffer), BindFramebuffer) \
+  F(decltype(&::glGenRenderbuffers), GenRenderbuffers) F(decltype(&::glBindRenderbuffer), BindRenderbuffer) \
+  F(decltype(&::glRenderbufferStorageMultisample), RenderbufferStorageMultisample) \
+  F(decltype(&::glFramebufferRenderbuffer), FramebufferRenderbuffer) \
+  F(decltype(&::glFramebufferTexture2D), FramebufferTexture2D) \
+  F(decltype(&::glCheckFramebufferStatus), CheckFramebufferStatus) \
+  F(decltype(&::glBlitFramebuffer), BlitFramebuffer) \
+  F(decltype(&::glActiveTexture), ActiveTexture) \
+  F(decltype(&::glEnable), Enable) F(decltype(&::glDisable), Disable) F(decltype(&::glBlendFunc), BlendFunc) \
+  F(decltype(&::glDepthMask), DepthMask) F(decltype(&::glDepthFunc), DepthFunc) \
+  F(decltype(&::glViewport), Viewport) F(decltype(&::glClear), Clear) \
+  F(decltype(&::glClearColor), ClearColor) F(decltype(&::glDrawArrays), DrawArrays) \
+  F(decltype(&::glGenTextures), GenTextures) F(decltype(&::glBindTexture), BindTexture) \
+  F(decltype(&::glTexParameteri), TexParameteri) F(decltype(&::glPixelStorei), PixelStorei) \
+  F(decltype(&::glGetIntegerv), GetIntegerv) F(decltype(&::glTexImage2D), TexImage2D) \
+  F(decltype(&::glTexSubImage2D), TexSubImage2D) F(decltype(&::glReadPixels), ReadPixels) \
+  F(decltype(&::glGetError), GetError)
+#else
 #define GL_FUNCTIONS(F) \
   F(PFNGLCREATESHADERPROC, CreateShader) F(PFNGLSHADERSOURCEPROC, ShaderSource) F(PFNGLCOMPILESHADERPROC, CompileShader) \
-  F(PFNGLGETSHADERIVPROC, GetShaderiv) F(PFNGLDELETESHADERPROC, DeleteShader) F(PFNGLCREATEPROGRAMPROC, CreateProgram) \
-  F(PFNGLATTACHSHADERPROC, AttachShader) F(PFNGLLINKPROGRAMPROC, LinkProgram) F(PFNGLGETPROGRAMIVPROC, GetProgramiv) \
-  F(PFNGLUSEPROGRAMPROC, UseProgram) F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) \
+  F(PFNGLGETSHADERIVPROC, GetShaderiv) F(PFNGLGETSHADERINFOLOGPROC, GetShaderInfoLog) F(PFNGLDELETESHADERPROC, DeleteShader) \
+  F(PFNGLCREATEPROGRAMPROC, CreateProgram) F(PFNGLATTACHSHADERPROC, AttachShader) F(PFNGLLINKPROGRAMPROC, LinkProgram) \
+  F(PFNGLGETPROGRAMIVPROC, GetProgramiv) F(PFNGLGETPROGRAMINFOLOGPROC, GetProgramInfoLog) F(PFNGLUSEPROGRAMPROC, UseProgram) \
+  F(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) \
   F(PFNGLUNIFORM1IPROC, Uniform1i) F(PFNGLUNIFORM1FPROC, Uniform1f) F(PFNGLUNIFORM2FPROC, Uniform2f) \
   F(PFNGLUNIFORM3FPROC, Uniform3f) F(PFNGLUNIFORM4FPROC, Uniform4f) F(PFNGLUNIFORMMATRIX3FVPROC, UniformMatrix3fv) \
   F(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) F(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) \
@@ -171,6 +221,7 @@ private:
   F(void(APIENTRYP)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*), TexSubImage2D) \
   F(void(APIENTRYP)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*), ReadPixels) \
   F(GLenum(APIENTRYP)(), GetError)
+#endif
 
 struct GlView::Functions {
 #define DECLARE(type, name) std::decay_t<type> name = nullptr;
@@ -193,20 +244,37 @@ struct GlView::Functions {
       ShaderSource(s, 1, &source, nullptr);
       CompileShader(s);
       GetShaderiv(s, GL_COMPILE_STATUS, &ok);
-      if (!ok) return 0;
+      if (!ok) {
+        char log[512] = {};
+        GetShaderInfoLog(s, sizeof log, nullptr, log);
+        fprintf(stderr, "f29-retaliator: shader compile failed: %s\n", log);
+        DeleteShader(s);
+        return 0;
+      }
       AttachShader(p, s);
       DeleteShader(s);
     }
     LinkProgram(p);
     GetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+      char log[512] = {};
+      GetProgramInfoLog(p, sizeof log, nullptr, log);
+      fprintf(stderr, "f29-retaliator: shader link failed: %s\n", log);
+    }
     return ok ? p : 0;
   }
 };
 
 void GlView::set_attributes() {
+#ifdef F29_GLES
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
 }
 
 std::unique_ptr<GlView> GlView::create(SDL_Window* window) {
@@ -240,8 +308,8 @@ bool GlView::init() {
   gl.EnableVertexAttribArray(0);
   gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(SceneVertex), nullptr);
   gl.EnableVertexAttribArray(1);
-  gl.VertexAttribPointer(1, GL_BGRA, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SceneVertex),
-                         reinterpret_cast<const void*>(offsetof(SceneVertex, argb)));
+  gl.VertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SceneVertex),
+                         reinterpret_cast<const void*>(offsetof(SceneVertex, abgr)));
 
   gl.GenVertexArrays(1, &vr_image_vao_);
   gl.GenBuffers(1, &vr_image_vbo_);
@@ -315,14 +383,30 @@ void GlView::upload(const uint32_t* pixels, int w, int h, bool linear) {
   auto& gl = *gl_;
   gl.ActiveTexture(GL_TEXTURE0);
   gl.BindTexture(GL_TEXTURE_2D, texture_);
+#ifdef F29_GLES
+  const size_t count = size_t(w) * size_t(h);
+  upload_buf_.resize(count * 4);
+  for (size_t i = 0; i < count; ++i) {
+    const uint32_t c = pixels[i];
+    upload_buf_[i * 4 + 0] = uint8_t(c >> 16);
+    upload_buf_[i * 4 + 1] = uint8_t(c >> 8);
+    upload_buf_[i * 4 + 2] = uint8_t(c);
+    upload_buf_[i * 4 + 3] = uint8_t(c >> 24);
+  }
+  const GLenum format = GL_RGBA, type = GL_UNSIGNED_BYTE;
+  const void* data = upload_buf_.data();
+#else
+  const GLenum format = GL_BGRA, type = GL_UNSIGNED_INT_8_8_8_8_REV;
+  const void* data = pixels;
+#endif
   if (w != texture_w_ || h != texture_h_) {
-    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, format, type, data);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     texture_w_ = w;
     texture_h_ = h;
   } else {
-    gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, format, type, data);
   }
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
@@ -350,7 +434,7 @@ void GlView::resize_scene(int w, int h) {
   gl.BindFramebuffer(GL_FRAMEBUFFER, samples_fbo_);
   gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, samples_);
   gl.BindTexture(GL_TEXTURE_2D, scene_texture_);
-  gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, nullptr);
+  gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -394,7 +478,15 @@ std::vector<uint32_t> GlView::read(int& w, int& h) const {
   h = canvas_.h;
   std::vector<uint32_t> pixels(size_t(w) * size_t(h));
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+#ifdef F29_GLES
+  std::vector<uint8_t> rgba(pixels.size() * 4);
+  gl.ReadPixels(canvas_.x, canvas_.y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  for (size_t i = 0; i < pixels.size(); ++i)
+    pixels[i] = uint32_t(rgba[i * 4 + 3]) << 24 | uint32_t(rgba[i * 4 + 0]) << 16 |
+                uint32_t(rgba[i * 4 + 1]) << 8 | uint32_t(rgba[i * 4 + 2]);
+#else
   gl.ReadPixels(canvas_.x, canvas_.y, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels.data());
+#endif
   for (int y = 0; y < h / 2; ++y)
     std::swap_ranges(pixels.begin() + std::ptrdiff_t(y) * w, pixels.begin() + std::ptrdiff_t(y + 1) * w,
                      pixels.begin() + std::ptrdiff_t(h - 1 - y) * w);
@@ -407,7 +499,15 @@ std::vector<uint32_t> GlView::read_window(int& w, int& h) const {
   SDL_GetWindowSizeInPixels(window_, &w, &h);
   std::vector<uint32_t> pixels(size_t(w) * size_t(h));
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+#ifdef F29_GLES
+  std::vector<uint8_t> rgba(pixels.size() * 4);
+  gl.ReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  for (size_t i = 0; i < pixels.size(); ++i)
+    pixels[i] = uint32_t(rgba[i * 4 + 3]) << 24 | uint32_t(rgba[i * 4 + 0]) << 16 |
+                uint32_t(rgba[i * 4 + 1]) << 8 | uint32_t(rgba[i * 4 + 2]);
+#else
   gl.ReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels.data());
+#endif
   for (int y = 0; y < h / 2; ++y)
     std::swap_ranges(pixels.begin() + std::ptrdiff_t(y) * w, pixels.begin() + std::ptrdiff_t(y + 1) * w,
                      pixels.begin() + std::ptrdiff_t(h - 1 - y) * w);
@@ -543,8 +643,8 @@ void GlView::vr_screen_eye(int slot, const vr::EyeView& eye, const std::array<fl
   double pe[9];
   vr::math::eye_projection(eye, pe);
   float clip[9];
-  const bool near = distance > 0.f;
-  if (near) {
+  const bool is_near = distance > 0.f;
+  if (is_near) {
     for (size_t i = 0; i < 6; ++i) {
       float* v = &q[i * 5];
       double h[3];
@@ -559,7 +659,7 @@ void GlView::vr_screen_eye(int slot, const vr::EyeView& eye, const std::array<fl
   for (int r = 0; r < 3; ++r)
     for (int c = 0; c < 3; ++c) {
       double v = 0;
-      if (near) v = pe[r * 3 + c];
+      if (is_near) v = pe[r * 3 + c];
       else
         for (int k = 0; k < 3; ++k) v += pe[r * 3 + k] * double(head_from_seat[size_t(k * 3 + c)]);
       clip[c * 3 + r] = float(v);

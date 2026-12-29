@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -65,11 +64,13 @@ Angles read_angles(const Guest& g, uint32_t pitch, uint32_t heading, uint32_t ro
 }
 
 // Like $88fa.
+constexpr double PI = 3.14159265358979323846;
+
 Matrix camera_matrix(const Angles& a) {
   double s[3], c[3];
   for (size_t i = 0; i < 3; ++i) {
-    s[i] = std::sin(a[i] * std::numbers::pi / 2048);
-    c[i] = std::cos(a[i] * std::numbers::pi / 2048);
+    s[i] = std::sin(a[i] * PI / 2048);
+    c[i] = std::cos(a[i] * PI / 2048);
   }
   return {c[1]*c[2] - s[0]*s[1]*s[2], c[0]*s[2], s[0]*c[1]*s[2] + s[1]*c[2],
           -s[0]*s[1]*c[2] - c[1]*s[2], c[0]*c[2], s[0]*c[1]*c[2] - s[1]*s[2],

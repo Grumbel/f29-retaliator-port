@@ -21,9 +21,10 @@ between the **3D** and **hybrid** cockpit, adjust the hybrid panel distance
 
 ## Requirements
 
-* Built with the OpenXR loader (`OpenXR (--vr): ON`, included in `flake.nix`).
-* A running OpenXR runtime with OpenGL support (SteamVR, Monado, or WiVRn) over
-  GLX (X11) or `XR_MNDX_egl_enable` (EGL).
+* Built with the OpenXR loader (`OpenXR (--vr): ON`, included in `flake.nix` and
+  the Windows build).
+* A running OpenXR runtime with OpenGL support (SteamVR, Monado, or WiVRn). On
+  Linux it uses GLX (X11) or `XR_MNDX_egl_enable` (EGL); on Windows it uses WGL.
 * On NixOS with SteamVR, `src/vr.cpp` preloads `libuuid.so.1`, `libGL.so.1`,
   `libEGL.so.1`, and `libvulkan.so.1` from the package's `RUNPATH` / dev-shell
   `LD_LIBRARY_PATH` so `steam-run` is not needed.

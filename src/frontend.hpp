@@ -46,6 +46,8 @@ public:
 
   bool init();
   int run();
+  bool step();
+  void finish();
 
   int audio_rate() const override { return AUDIO_RATE; }
   void frame(const uint32_t* pixels, const int16_t* audio, size_t n) override;
@@ -142,6 +144,7 @@ private:
   int pad_dir_ = 0;
   Uint64 pad_repeat_ = 0;
   Uint64 next_frame_ = 0;  // ns
+  double frame_len_ = 0.0; // seconds, used in Emscripten main loop
   int skipped_ = 0;        // frames without a picture
   bool quit_ = false, grab_ = false;
   double mouse_[2] = {};  // counts not yet sent

@@ -2,7 +2,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.16)
-project(f29-retaliator VERSION 0.1.0 LANGUAGES CXX)
+
+# Source of truth: top-level VERSION (e.g. "0.1.0-dev"), or
+# -DPROJECT_VERSION_FULL=... from packaging (Nix appends .<revCount>+g<rev>
+# on a -dev version). project() only accepts a numeric version.
+if(NOT DEFINED PROJECT_VERSION_FULL)
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" PROJECT_VERSION_FULL LIMIT_COUNT 1)
+endif()
+string(STRIP "${PROJECT_VERSION_FULL}" PROJECT_VERSION_FULL)
+string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" _project_version_cmake "${PROJECT_VERSION_FULL}")
+if(NOT _project_version_cmake)
+  message(FATAL_ERROR "VERSION must start with a numeric version, got '${PROJECT_VERSION_FULL}'")
+endif()
+
+project(f29-retaliator VERSION ${_project_version_cmake} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,14 +27,49 @@ endif()
 
 include(CTest)
 include(GNUInstallDirs)
-find_package(SDL3 REQUIRED CONFIG)
-find_package(ZLIB REQUIRED)
+
+# OpenGL ES 3.0 instead of OpenGL 3.3. The shaders are the same 3.3 program
+# with a GLSL ES 3.00 header. WebGL 2 and the R36S Mali-G31 provide ES 3.0.
+# Emscripten always uses it.
+if(EMSCRIPTEN)
+  set(F29_GLES_DEFAULT ON)
+else()
+  set(F29_GLES_DEFAULT OFF)
+endif()
+option(F29_GLES "Use OpenGL ES 3.0 instead of OpenGL 3.3" ${F29_GLES_DEFAULT})
+
+if(EMSCRIPTEN)
+  # SDL3 and zlib are static builds (see nix/wasm.nix). Emscripten's toolchain
+  # limits find_*() to its sysroot, so the prefixes are used directly.
+  if(NOT SDL3_ROOT OR NOT EXISTS "${SDL3_ROOT}/lib/libSDL3.a" OR NOT EXISTS "${SDL3_ROOT}/include/SDL3/SDL.h")
+    message(FATAL_ERROR "Set SDL3_ROOT to a static SDL3 build with lib/libSDL3.a and include/SDL3/SDL.h")
+  endif()
+  if(NOT ZLIB_ROOT OR NOT EXISTS "${ZLIB_ROOT}/lib/libz.a")
+    message(FATAL_ERROR "Set ZLIB_ROOT to a static zlib build with lib/libz.a")
+  endif()
+  set(SDL3_INCLUDE_DIRS "${SDL3_ROOT}/include")
+  set(SDL3_LIBRARIES "${SDL3_ROOT}/lib/libSDL3.a")
+  add_library(ZLIB::ZLIB STATIC IMPORTED)
+  set_target_properties(ZLIB::ZLIB PROPERTIES IMPORTED_LOCATION "${ZLIB_ROOT}/lib/libz.a"
+                        INTERFACE_INCLUDE_DIRECTORIES "${ZLIB_ROOT}/include")
+  set(BUILD_TESTING OFF CACHE BOOL "No tests in the WebAssembly build" FORCE)
+  set(F29_OPENXR OFF CACHE BOOL "No headsets in the WebAssembly build" FORCE)
+elseif(NOT SDL3_LIBRARIES)
+  # A cross build whose SDL3 is not a CMake package passes SDL3_INCLUDE_DIRS
+  # and SDL3_LIBRARIES (see nix/r36s.nix).
+  find_package(SDL3 REQUIRED CONFIG)
+  set(SDL3_LIBRARIES SDL3::SDL3)
+  find_package(ZLIB REQUIRED)
+endif()
+if(NOT TARGET ZLIB::ZLIB)
+  find_package(ZLIB REQUIRED)
+endif()
 
 # Head-mounted displays (--vr) through OpenXR, where its loader is installed
-# (desktop Linux: GLX or EGL contexts). Without it --vr only has the simulated
-# headset (F29_VR_SIM) used by tests.
+# (desktop Linux: GLX or EGL contexts; Windows: WGL). Without it --vr only has
+# the simulated headset (F29_VR_SIM) used by tests.
 set(F29_OPENXR_DEFAULT OFF)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID) OR WIN32)
   find_package(OpenXR CONFIG QUIET)
   if(OpenXR_FOUND)
     set(F29_OPENXR_DEFAULT ON)
@@ -31,6 +79,7 @@ option(F29_OPENXR "Build --vr with OpenXR" ${F29_OPENXR_DEFAULT})
 if(F29_OPENXR)
   find_package(OpenXR CONFIG REQUIRED)
 endif()
+message(STATUS "f29-retaliator ${PROJECT_VERSION_FULL}")
 message(STATUS "OpenXR (--vr): ${F29_OPENXR}")
 
 add_library(amiga STATIC
@@ -53,15 +102,58 @@ target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
 add_executable(f29-retaliator src/main.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
+target_include_directories(f29-retaliator PRIVATE ${SDL3_INCLUDE_DIRS})
 target_compile_options(f29-retaliator PRIVATE -Wall -Wextra)
-target_link_libraries(f29-retaliator PRIVATE amiga did SDL3::SDL3)
+target_compile_definitions(f29-retaliator PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")
+target_link_libraries(f29-retaliator PRIVATE amiga did ${SDL3_LIBRARIES})
+if(F29_GLES)
+  target_compile_definitions(f29-retaliator PRIVATE F29_GLES=1)
+  message(STATUS "OpenGL ES 3.0")
+endif()
+if(WIN32)
+  # A console program, so a missing disk is reported. The GCC runtime linked
+  # in; SDL3.dll still has to sit beside the exe.
+  target_compile_definitions(f29-retaliator PRIVATE _WIN32_WINNT=0x0601) # Windows 7 and later
+  if(MINGW)
+    target_link_options(f29-retaliator PRIVATE -static-libgcc -static-libstdc++ -mconsole)
+  endif()
+endif()
 if(F29_OPENXR)
   target_compile_definitions(f29-retaliator PRIVATE F29_OPENXR=1)
   target_link_libraries(f29-retaliator PRIVATE OpenXR::openxr_loader ${CMAKE_DL_LIBS})
 endif()
-install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(EMSCRIPTEN)
+  # The web page: f29-retaliator.html (also as index.html) with its .js and .wasm.
+  set_target_properties(f29-retaliator PROPERTIES SUFFIX ".html")
+  target_link_options(f29-retaliator PRIVATE
+    --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/mk/wasm/shell.html
+    -sALLOW_MEMORY_GROWTH=1
+    # Emscripten 6 makes growable memory a resizable ArrayBuffer, which
+    # TextDecoder rejects (a blank page at startup); grow the classic way.
+    -sGROWABLE_ARRAYBUFFERS=0
+    -sFORCE_FILESYSTEM=1
+    -lidbfs.js
+    -sMIN_WEBGL_VERSION=2
+    -sMAX_WEBGL_VERSION=2
+    -sGL_ENABLE_GET_PROC_ADDRESS=1
+    -sSTACK_SIZE=1048576
+    -sINVOKE_RUN=0
+    "-sEXPORTED_RUNTIME_METHODS=FS,callMain"
+    -sENVIRONMENT=web)
+  set_property(TARGET f29-retaliator APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mk/wasm/shell.html)
+  set(_web ${CMAKE_CURRENT_BINARY_DIR}/f29-retaliator)
+  install(FILES ${_web}.html ${_web}.js ${_web}.wasm DESTINATION .)
+  install(FILES ${_web}.html DESTINATION . RENAME index.html)
+else()
+  install(TARGETS f29-retaliator DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 if(BUILD_TESTING)
+  add_test(NAME version
+    COMMAND ${CMAKE_COMMAND} -DCMD=$<TARGET_FILE:f29-retaliator> -DEXPECTED=${PROJECT_VERSION_FULL}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_version.cmake)
+
   add_executable(did_trace tools/did_trace.cpp)
   target_link_libraries(did_trace PRIVATE amiga)
   add_executable(did_render tools/did_render.cpp src/native_view.cpp)
@@ -81,8 +173,8 @@ if(BUILD_TESTING)
   add_test(NAME menu COMMAND menu_test)
 
   add_executable(card_test tests/card_test.cpp)
-  target_include_directories(card_test PRIVATE src)
-  target_link_libraries(card_test PRIVATE SDL3::SDL3)
+  target_include_directories(card_test PRIVATE src ${SDL3_INCLUDE_DIRS})
+  target_link_libraries(card_test PRIVATE ${SDL3_LIBRARIES})
   target_compile_options(card_test PRIVATE -Wall -Wextra)
   add_test(NAME card COMMAND card_test)
 

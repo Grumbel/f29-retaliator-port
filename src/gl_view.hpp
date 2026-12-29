@@ -84,6 +84,7 @@ private:
   std::vector<vr::F29Panel::Vertex> instruments_;
   std::vector<float> glass_verts_;
   std::vector<uint8_t> vr_upload_;
+  std::vector<uint8_t> upload_buf_;
   std::array<VrTex, 4> vr_tex_{};
   int texture_w_ = 0, texture_h_ = 0;
   // The scene has a multisampled buffer that is resolved to a texture.

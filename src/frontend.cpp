@@ -4,6 +4,10 @@
 #include "frontend.hpp"
 #include "pilot_card.hpp"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -19,6 +23,13 @@ namespace {
 
 constexpr const char* TITLE = "F-29 Retaliator";
 
+// The web build keeps saves in IndexedDB (the page mounts it). No-op elsewhere.
+void persist_files() {
+#ifdef __EMSCRIPTEN__
+  EM_ASM({ FS.syncfs(false, function(err) { if (err) console.warn("f29-retaliator: saving failed", err); }); });
+#endif
+}
+
 bool sdl_error(const char* what) {
   fprintf(stderr, "f29-retaliator: %s: %s\n", what, SDL_GetError());
   return false;
@@ -27,7 +38,11 @@ bool sdl_error(const char* what) {
 std::string time_label(std::time_t t) {
   if (t <= 0) return {};
   std::tm tm{};
+#if defined(_WIN32)
+  if (localtime_s(&tm, &t) != 0) return {};
+#else
   if (!localtime_r(&t, &tm)) return {};
+#endif
   char text[32];
   return std::strftime(text, sizeof text, "%Y-%m-%d %H:%M", &tm) ? text : "";
 }
@@ -36,7 +51,10 @@ std::time_t file_time(const fs::path& path) {
   std::error_code ec;
   const auto written = fs::last_write_time(path, ec);
   if (ec) return 0;
-  return std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(written));
+  // Portable across GCC 9 (ArkOS sysroot, no std::chrono::clock_cast) and newer compilers.
+  const auto sctp = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+      written - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+  return std::chrono::system_clock::to_time_t(sctp);
 }
 
 bool menu_key(SDL_Scancode sc, Menu::Key& key) {
@@ -188,7 +206,7 @@ bool Frontend::init() {
   apply_settings();
   if (opt_.headless) return true;
 
-  SDL_SetAppMetadata(TITLE, "0.1.0", "f29-retaliator");
+  SDL_SetAppMetadata(TITLE, F29_VERSION, "f29-retaliator");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return sdl_error("SDL_Init");
   if (!open_window()) return false;
   if (opt_.vr) {
@@ -221,7 +239,11 @@ bool Frontend::open_window() {
   win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags | SDL_WINDOW_OPENGL);
   if (win_ && (gl_ = GlView::create(win_))) return true;
   if (opt_.vr) return false;
+#ifdef F29_GLES
+  fprintf(stderr, "f29-retaliator: no OpenGL ES 3.0, drawing without it\n");
+#else
   fprintf(stderr, "f29-retaliator: no OpenGL 3.3, drawing without it\n");
+#endif
   if (win_) SDL_DestroyWindow(win_);
   win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags);
   if (!win_) return sdl_error("SDL_CreateWindow");
@@ -237,34 +259,75 @@ bool Frontend::open_window() {
 
 int Frontend::run() {
   m_.set_host(this);
-  while (!quit_ && !m_.halted()) {
-    input_.update();
-    run_script();
-    if (!opt_.headless) poll_events();
-    if (quit_) break;
-    if (menu_.open() && !opt_.headless) {  // the game waits
-      present();
-      if (!vr_.paced()) SDL_Delay(10);
-      next_frame_ = SDL_GetTicksNS();
-      continue;
+#ifdef __EMSCRIPTEN__
+  // A blocking loop never returns to the browser, so input and WebGL stall.
+  emscripten_set_main_loop_arg([](void* p) {
+    auto* self = static_cast<Frontend*>(p);
+    if (!self->step()) {
+      self->finish();
+      emscripten_cancel_main_loop();
     }
-    send_mouse();
-    m_.run_frame();
-    store_.update(m_.floppy);
-    if (opt_.frames >= 0 && m_.frame_count() >= uint64_t(opt_.frames)) break;
-  }
-  store_.update(m_.floppy, true);
+  }, this, 0, 1);
+  return 0;
+#else
+  while (step()) {}
+  finish();
   return m_.halted() ? 1 : 0;
+#endif
+}
+
+bool Frontend::step() {
+  if (quit_ || m_.halted()) return false;
+#ifdef __EMSCRIPTEN__
+  // Called once per animation frame: skip until the Amiga's next frame is due.
+  if (!(menu_.open() && !opt_.headless) && !opt_.fast && next_frame_ != 0) {
+    const Uint64 now = SDL_GetTicksNS();
+    if (now + 1'000'000 < next_frame_) return true;
+  }
+#endif
+  input_.update();
+  run_script();
+  if (!opt_.headless) poll_events();
+  if (quit_) return false;
+  if (menu_.open() && !opt_.headless) {  // the game waits
+    present();
+#ifndef __EMSCRIPTEN__
+    if (!vr_.paced()) SDL_Delay(10);
+#endif
+    next_frame_ = SDL_GetTicksNS();
+    return true;
+  }
+  send_mouse();
+  m_.run_frame();
+  store_.update(m_.floppy);
+  if (opt_.frames >= 0 && m_.frame_count() >= uint64_t(opt_.frames)) return false;
+  return true;
+}
+
+void Frontend::finish() {
+  store_.update(m_.floppy, true);
+  persist_files();
 }
 
 void Frontend::frame(const uint32_t*, const int16_t* audio, size_t n) {
   wav_.add(audio, n);
   if (opt_.headless) return;
+#ifdef __EMSCRIPTEN__
+  if (!opt_.fast) {
+    frame_len_ = play(audio, n);
+    next_frame_ += Uint64(frame_len_ * 1e9);
+    const Uint64 now = SDL_GetTicksNS();
+    if (now > next_frame_ + 100'000'000) next_frame_ = now;
+  }
+  present(0);
+  return;
+#else
   if (opt_.fast) {
     present(0);
     return;
   }
   show_until_next(play(audio, n));
+#endif
 }
 
 // The picture with native 3D scenes, or null if there is none.
@@ -486,7 +549,10 @@ MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<in
     const int n = int(options.size());
     value = options[size_t((index() + step + n) % n)].first;
     apply_settings();
-    if (!settings_path_.empty() && !settings_.save(settings_path_)) menu_.message = "Cannot write " + settings_path_.string();
+    if (!settings_path_.empty()) {
+      if (!settings_.save(settings_path_)) menu_.message = "Cannot write " + settings_path_.string();
+      else persist_files();
+    }
   };
   return item;
 }
@@ -665,6 +731,7 @@ MenuPage Frontend::make_slots(bool saving) {
 void Frontend::save_new() {
   const std::string error = write_state(store_.new_state_path(), m_, store_.checksum());
   if (!error.empty()) { menu_.message = error; return; }
+  persist_files();
   menu_.close();
 }
 
@@ -678,6 +745,7 @@ void Frontend::save_existing(const fs::path& path) {
   pending_ = Pending::None;
   const std::string error = write_state(path, m_, store_.checksum());
   if (!error.empty()) { menu_.message = error; return; }
+  persist_files();
   menu_.close();
 }
 
@@ -697,6 +765,7 @@ void Frontend::delete_saved(const fs::path& path, bool saving, int index) {
   pending_ = Pending::None;
   std::error_code ec;
   if (!fs::remove(path, ec) || ec) { menu_.message = "cannot delete " + path.string(); return; }
+  persist_files();
   MenuPage page = make_slots(saving);
   if (!page.items.empty()) page.at = std::min(index, int(page.items.size()) - 1);
   const bool empty = page.items.empty();
