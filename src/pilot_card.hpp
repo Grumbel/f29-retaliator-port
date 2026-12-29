@@ -24,6 +24,7 @@ struct Pad {
   Family family = Family::Xbox;
   Face south = Face::A, east = Face::B, west = Face::X, north = Face::Y;
   bool look = false;  // one can look around in the 3D cockpit
+  bool dos = false;   // the keys of the DOS version
   bool operator==(const Pad&) const = default;
 };
 
@@ -183,20 +184,22 @@ inline void column(ui::Canvas& d, ui::Rect panel, const Pad& pad, bool flight) {
     for (const Row& r : std::initializer_list<Row>{
              {"ls", "Fly", "arrows"}, {"rs", "Throttle", "- ="}, {"rt", "Fire", "Space"},
              {"south", "Fire", nullptr}, {"east", "Weapon", "Return"}, {"west", "Target", "T"},
-             {"north", "Drop lock", "X"}, {"l3", "Chaff", "Kp 0"}, {"r3", "Flare", "Kp ."}}) row(r);
+             {"north", "Drop lock", pad.dos ? "Backsp" : "X"},
+             {"l3", "Chaff", pad.dos ? "C" : "Kp 0"}, {"r3", "Flare", pad.dos ? "V" : "Kp ."}}) row(r);
     if (pad.look) {
       head("HOLD TO LOOK AROUND");
       row({"lt", "Look", "right mouse"});
     }
   } else {
     for (const Row& r : std::initializer_list<Row>{
-             {"up", "Brakes", "B"}, {"down", "Gear", "G"}, {"left", "Flaps", "F"}, {"right", "Level", "Home"}}) row(r);
+             {"up", "Brakes", "B"}, {"down", "Gear", "G"}, {"left", "Flaps", "F"}, 
+             {"right", pad.dos ? "Autopilot" : "Level", pad.dos ? "A" : "Home"}}) row(r);
     head(pad.family == Pad::Family::PlayStation ? "HOLD R1" : pad.family == Pad::Family::Nintendo ? "HOLD R" : "HOLD RB");
     for (const Row& r : std::initializer_list<Row>{
              {"left", "MFD 1", "1"}, {"up", "MFD 2", "2"}, {"right", "MFD 3", "3"}, {"down", "Stealth", "S"}}) row(r);
     head(pad.family == Pad::Family::PlayStation ? "HOLD L1" : pad.family == Pad::Family::Nintendo ? "HOLD L" : "HOLD LB");
     for (const Row& r : std::initializer_list<Row>{
-             {"south", "Burner", "8"}, {"east", "Radar", "R"}, {"west", "View", "F1-F4"}, {"north", "HUD", "H"}}) row(r);
+             {"south", "Burner", pad.dos ? "Z" : "8"}, {"east", "Radar", "R"}, {"west", "View", "F1-F4"}, {"north", "HUD", "H"}}) row(r);
   }
 
   const char* note = flight
@@ -220,14 +223,16 @@ inline void brief(ui::Canvas& d, ui::Rect panel, const Pad& pad) {
            "Takeoff: thrust 50%, brakes off, then about 80%.",
            "Rotate near 200 mph. Raise the gear before 300.",
            "Land near 200 mph with flaps and gear down.",
-           "Throttle off, nose down, brake to a stop, then Q.",
+           pad.dos ? "Throttle off, nose down, brake to a stop, then Esc." : "Throttle off, nose down, brake to a stop, then Q.",
            "Dark grey is hostile. Chaff for radar, flares for heat.",
            "Stealth is low and slow. Name, Return, 1-4 or 6 Zulu."}) {
     if (y + TEXT > in.y + in.h) break;
     d.text(x, y, s, ui::GREEN);
     y += LINE;
   }
-  const char* keys = "Keys: arrows, - = throttle, Space fire, Return weapon, T lock, X drop, B F G, 8 burner.";
+  const char* keys = pad.dos
+      ? "Keys: arrows, - = throttle, Space fire, Return weapon, T lock, Backspace drop, B F G, Z burner, C chaff, V flare."
+      : "Keys: arrows, - = throttle, Space fire, Return weapon, T lock, X drop, B F G, 8 burner.";
   y += 2;
   if (y + wrapped(d, x, y, in.w - 16, keys, ui::DIM, false) <= in.y + in.h) wrapped(d, x, y, in.w - 16, keys, ui::DIM, true);
   d.clip();

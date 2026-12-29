@@ -5,7 +5,7 @@
 // compressed state of the machine.
 #pragma once
 
-#include "amiga/machine.hpp"
+#include "computer.hpp"
 
 #include <zlib.h>
 
@@ -27,7 +27,7 @@ struct StateHeader {
 };
 
 // Returns an error message, or an empty string.
-inline std::string write_state(const std::filesystem::path& path, amiga::Machine& machine, uint32_t disk) {
+inline std::string write_state(const std::filesystem::path& path, Computer& machine, uint32_t disk) {
   StateHeader h;
   std::vector<uint8_t> raw = machine.save_state();
   h.disk = disk;
@@ -36,7 +36,7 @@ inline std::string write_state(const std::filesystem::path& path, amiga::Machine
   h.crc = uint32_t(crc32(0, raw.data(), uInt(raw.size())));
   const std::vector<uint32_t>& fb = machine.framebuffer();
   for (int y = 0; y < h.H; ++y)
-    for (int x = 0; x < h.W; ++x) h.picture[y * h.W + x] = fb[size_t(y * 2 * amiga::FB_W + x * 4)] & 0xFFFFFF;
+    for (int x = 0; x < h.W; ++x) h.picture[y * h.W + x] = fb[size_t(y * 2 * FB_W + x * 4)] & 0xFFFFFF;
   uLongf n = compressBound(uLong(raw.size()));
   std::vector<uint8_t> packed(n);
   if (compress2(packed.data(), &n, raw.data(), uLong(raw.size()), 6) != Z_OK) return "cannot compress the state";
@@ -65,7 +65,7 @@ inline StateHeaderKind read_state_header(std::istream& in, StateHeader& h) {
   return StateHeaderKind::Ok;
 }
 
-inline std::string read_state(const std::filesystem::path& path, amiga::Machine& machine, uint32_t disk) {
+inline std::string read_state(const std::filesystem::path& path, Computer& machine, uint32_t disk) {
   std::ifstream in(path, std::ios::binary);
   if (!in) return "cannot read " + path.string();
   StateHeader h;

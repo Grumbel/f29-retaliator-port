@@ -15,7 +15,7 @@ if(NOT _project_version_cmake)
   message(FATAL_ERROR "VERSION must start with a numeric version, got '${PROJECT_VERSION_FULL}'")
 endif()
 
-project(f29rx VERSION ${_project_version_cmake} LANGUAGES CXX)
+project(f29rx VERSION ${_project_version_cmake} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -86,7 +86,6 @@ add_library(amiga STATIC
   src/m68k/cpu.cpp
   src/amiga/blitter.cpp
   src/amiga/cia.cpp
-  src/amiga/disk_image.cpp
   src/amiga/display.cpp
   src/amiga/floppy.cpp
   src/amiga/machine.cpp
@@ -96,16 +95,35 @@ target_include_directories(amiga PUBLIC src)
 target_link_libraries(amiga PUBLIC ZLIB::ZLIB)
 target_compile_options(amiga PRIVATE -Wall -Wextra)
 
+# The PC of the DOS version
+add_library(nuked_opl3 STATIC third_party/nuked-opl3/opl3.c)
+target_include_directories(nuked_opl3 SYSTEM PUBLIC third_party/nuked-opl3)
+add_library(pc STATIC
+  src/x86/cpu.cpp
+  src/pc/machine.cpp
+  src/pc/opl.cpp
+  src/pc/pit.cpp
+  src/pc/services.cpp
+  src/pc/vga.cpp)
+target_include_directories(pc PUBLIC src)
+target_link_libraries(pc PUBLIC nuked_opl3)
+target_compile_options(pc PRIVATE -Wall -Wextra)
+
+# Finding the game
+add_library(media STATIC src/media.cpp)
+target_link_libraries(media PUBLIC amiga pc)
+target_compile_options(media PRIVATE -Wall -Wextra)
+
 # Native drawing of the 3D scenes, independent of the emulator
 add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp src/did/smooth.cpp)
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29rx src/main.cpp src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_view.cpp src/vr.cpp)
+add_executable(f29rx src/main.cpp src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp src/vr.cpp)
 target_include_directories(f29rx PRIVATE ${SDL3_INCLUDE_DIRS})
 target_compile_options(f29rx PRIVATE -Wall -Wextra)
 target_compile_definitions(f29rx PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")
-target_link_libraries(f29rx PRIVATE amiga did ${SDL3_LIBRARIES})
+target_link_libraries(f29rx PRIVATE media did ${SDL3_LIBRARIES})
 if(F29_GLES)
   target_compile_definitions(f29rx PRIVATE F29_GLES=1)
   message(STATUS "OpenGL ES 3.0")
@@ -155,13 +173,18 @@ if(BUILD_TESTING)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_version.cmake)
 
   add_executable(did_trace tools/did_trace.cpp)
-  target_link_libraries(did_trace PRIVATE amiga)
-  add_executable(did_render tools/did_render.cpp src/native_view.cpp)
-  target_link_libraries(did_render PRIVATE amiga did)
+  target_link_libraries(did_trace PRIVATE media)
+  add_executable(did_render tools/did_render.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp)
+  target_link_libraries(did_render PRIVATE media did)
 
   # 68000 conformance: build/cpu_sst <suite>/v1/*.json.bin
   add_executable(cpu_sst tests/cpu_sst.cpp)
   target_link_libraries(cpu_sst PRIVATE amiga)
+
+  # 80286 conformance: build/x86_sst <suite>/v1_real_mode/*.MOO.gz
+  add_executable(x86_sst tests/x86_sst.cpp)
+  target_link_libraries(x86_sst PRIVATE pc ZLIB::ZLIB)
+  target_compile_options(x86_sst PRIVATE -Wall -Wextra)
 
   add_executable(floppy_test tests/floppy_test.cpp)
   target_link_libraries(floppy_test PRIVATE amiga)
@@ -179,7 +202,7 @@ if(BUILD_TESTING)
   add_test(NAME card COMMAND card_test)
 
   add_executable(states_test tests/states_test.cpp)
-  target_link_libraries(states_test PRIVATE amiga)
+  target_link_libraries(states_test PRIVATE media)
   target_compile_options(states_test PRIVATE -Wall -Wextra)
   add_test(NAME states COMMAND states_test)
 

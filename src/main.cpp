@@ -28,15 +28,18 @@ namespace {
 
 void usage(FILE* out) {
   fprintf(out,
-          "Usage: f29rx [options] [DISK]\n"
+          "Usage: f29rx [options] [GAME]\n"
           "\n"
-          "DISK is the original Amiga disk: an ADF image, a ZIP file with it inside, or a\n"
-          "directory. If there are several versions, one that is known to work is used.\n"
-          "With no DISK, an ADF or ZIP file in the current directory is used.\n"
+          "GAME is the original game. Amiga version: an ADF image of the disk. DOS version:\n"
+          "the directory with RETAL.00, RETAL.01 and the program. A ZIP file with one of\n"
+          "them inside, or a directory where one can be found, will do as well; this is the\n"
+          "current directory if there is no GAME. If both are there, the Amiga version is\n"
+          "used.\n"
           "\n"
+          "  --amiga, --dos       use this version\n"
           "  --ntsc               60 Hz NTSC Amiga (default: 50 Hz PAL)\n"
-          "  --cpu-speed N        N times the speed of the Amiga 500's CPU (1-16); also makes\n"
-          "                       the game run faster (default: 1, or as set in the menu)\n"
+          "  --cpu-speed N        N times the speed of the usual CPU (1-16); also makes the\n"
+          "                       game run faster (default: 1, or as set in the menu)\n"
           "  --disk-speed N       N times the speed of the disk drive (1-100, default 1)\n"
           "  --scale N            window size, about N x 341x200 (default 3)\n"
           "  --size WxH           window size in pixels\n"
@@ -44,9 +47,9 @@ void usage(FILE* out) {
           "  --vr                 head-mounted display via OpenXR (or F29_VR_SIM)\n"
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"
-          "  --save-dir DIR       where changes to the disk and savestates are kept\n"
+          "  --save-dir DIR       where the pilots' log and savestates are kept\n"
           "                       (default: $XDG_DATA_HOME/f29rx)\n"
-          "  --no-save            discard changes to the disk\n"
+          "  --no-save            do not keep the pilots' log\n"
           "  --version            print the version and exit\n"
           "\n"
           "Testing:\n"
@@ -78,8 +81,10 @@ bool parse_args(int argc, char** argv, Options& opt) {
     };
     if (a == "-h" || a == "--help") { usage(stdout); std::exit(0); }
     else if (a == "--version") { puts("f29rx " F29_VERSION); std::exit(0); }
+    else if (a == "--amiga") opt.which = DiskStore::Which::Amiga;
+    else if (a == "--dos") opt.which = DiskStore::Which::Pc;
     else if (a == "--ntsc") opt.machine.video = amiga::Video::NTSC;
-    else if (a == "--cpu-speed") opt.cpu_speed = std::min(number(), amiga::MAX_CPU_SPEED);
+    else if (a == "--cpu-speed") opt.cpu_speed = std::min(number(), Computer::MAX_CPU_SPEED);
     else if (a == "--disk-speed") opt.machine.disk_speed = number();
     else if (a == "--scale") opt.scale = std::min(number(), 16);
     else if (a == "--size") {
@@ -103,7 +108,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
     else if (a == "--script") opt.script = value();
     else if (a == "--frames") opt.frames = number();
     else if (a == "--wav") opt.wav = value();
-    else if (a == "--verbose") opt.machine.verbose = true;
+    else if (a == "--verbose") opt.machine.verbose = opt.pc.verbose = true;
     else if (a.size() > 1 && a[0] == '-') { fprintf(stderr, "f29rx: unknown option %s\n", a.c_str()); return false; }
     else opt.disks.push_back(a);
   }
@@ -134,12 +139,21 @@ int main(int argc, char** argv) {
     return 2;
   }
   DiskStore store;
-  std::vector<std::vector<uint8_t>> disks;
+  media::Game game;
   std::string error;
-  if (!store.open(opt.disks, opt.save_dir, opt.save, disks, error)) return fail(opt, error);
-  auto machine = std::make_unique<amiga::Machine>(opt.machine);
-  if (!machine->boot(std::move(disks)))
-    return fail(opt, std::string("This is not a bootable Amiga disk.\n\n") + DiskStore::HINT);
+  if (!store.open(opt.disks, opt.which, opt.save_dir, opt.save, game, error)) return fail(opt, error);
+  std::unique_ptr<Computer> machine;
+  if (game.platform == Platform::Pc) {
+    auto computer = std::make_unique<pc::Machine>(opt.pc);
+    if (!computer->boot(std::move(game.files), game.program))
+      return fail(opt, game.name + " is not a DOS program.\n\n" + DiskStore::HINT);
+    machine = std::move(computer);
+  } else {
+    auto computer = std::make_unique<amiga::Machine>(opt.machine);
+    if (!computer->boot({std::move(game.disk)}))
+      return fail(opt, std::string("This is not a bootable Amiga disk.\n\n") + DiskStore::HINT);
+    machine = std::move(computer);
+  }
   Frontend frontend(opt, *machine, store);
   if (!frontend.init()) return 1;
   return frontend.run();

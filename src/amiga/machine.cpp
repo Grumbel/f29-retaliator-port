@@ -26,7 +26,7 @@ constexpr uint16_t EXEC_TRAP = 0xA000;
 }  // namespace
 
 Machine::Machine(const Config& config)
-    : config_(config), chip_(CHIP_SIZE), fb_(size_t(FB_W) * FB_H) {
+    : config_(config), chip_(CHIP_SIZE) {
   ram = chip_.data();
   ram_size = CHIP_SIZE;
   set_video(config.video);

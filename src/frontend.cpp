@@ -162,8 +162,9 @@ constexpr float VR_COCKPIT_DISTANCES[] = {0.5f, 0.6f, 0.7f, 0.8f, 1.0f, 1.5f, 0.
 
 }  // namespace
 
-Frontend::Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store)
-    : opt_(opt), m_(machine), store_(store), input_(machine), native_(machine),
+Frontend::Frontend(const Options& opt, Computer& machine, DiskStore& store)
+    : opt_(opt), m_(machine), view_h_(int(std::lround(VIEW_W * machine.picture_height() / 4))), store_(store), input_(machine),
+      native_(NativeView::create(machine)),
       vr_3d_cockpit_(opt.vr_3d_cockpit) {}
 
 Frontend::~Frontend() {
@@ -189,7 +190,7 @@ int Frontend::window_w() const {
 int Frontend::window_h() const {
   if (opt_.height) return opt_.height;
   if (opt_.vr && vr_opt_.simulate) return std::clamp(vr_opt_.eye_size, 64, 4096);
-  return VIEW_H * opt_.scale / 3;
+  return view_h_ * opt_.scale / 3;
 }
 
 bool Frontend::init() {
@@ -257,8 +258,8 @@ bool Frontend::open_window() {
   if (!win_) return sdl_error("SDL_CreateWindow");
   ren_ = SDL_CreateRenderer(win_, nullptr);
   if (!ren_) return sdl_error("SDL_CreateRenderer");
-  SDL_SetRenderLogicalPresentation(ren_, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-  tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, amiga::FB_W, amiga::FB_H);
+  SDL_SetRenderLogicalPresentation(ren_, VIEW_W, view_h_, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+  tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, FB_W, FB_H);
   if (!tex_) return sdl_error("SDL_CreateTexture");
   return true;
 }
@@ -278,14 +279,14 @@ int Frontend::run() {
 #else
   while (step()) {}
   finish();
-  return m_.halted() ? 1 : 0;
+  return m_.crashed() ? 1 : 0;
 #endif
 }
 
 bool Frontend::step() {
   if (quit_ || m_.halted()) return false;
 #ifdef __EMSCRIPTEN__
-  // Called once per animation frame: skip until the Amiga's next frame is due.
+  // Called once per animation frame: skip until the machine's next frame is due.
   if (!(menu_.open() && !opt_.headless) && !opt_.fast && next_frame_ != 0) {
     const Uint64 now = SDL_GetTicksNS();
     if (now + 1'000'000 < next_frame_) return true;
@@ -305,13 +306,13 @@ bool Frontend::step() {
   }
   send_mouse();
   m_.run_frame();
-  store_.update(m_.floppy);
+  store_.update(m_);
   if (opt_.frames >= 0 && m_.frame_count() >= uint64_t(opt_.frames)) return false;
   return true;
 }
 
 void Frontend::finish() {
-  store_.update(m_.floppy, true);
+  store_.update(m_, true);
   persist_files();
 }
 
@@ -338,10 +339,10 @@ void Frontend::frame(const uint32_t*, const int16_t* audio, size_t n) {
 
 // The picture with native 3D scenes, or null if there is none.
 SDL_Texture* Frontend::update_native() {
-  const std::vector<uint32_t>* pixels = native_.update() ? native_.picture(CPU_SCALE) : nullptr;
+  const std::vector<uint32_t>* pixels = native_->update() ? native_->picture(CPU_SCALE) : nullptr;
   if (!pixels) return nullptr;
   if (!native_tex_) {
-    native_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 320 * CPU_SCALE, amiga::FB_H * CPU_SCALE);
+    native_tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 320 * CPU_SCALE, FB_H * CPU_SCALE);
     if (!native_tex_) return nullptr;
     SDL_SetTextureScaleMode(native_tex_, SDL_SCALEMODE_LINEAR);
   }
@@ -355,17 +356,17 @@ bool Frontend::draw_gl(double later) {
   const SDL_FRect game{float(frame.game.x), float(frame.game.y), float(frame.game.w), float(frame.game.h)};
   gl_->begin(frame.w, frame.h, menu ? game : SDL_FRect{-1.f, -1.f, -1.f, -1.f});
   const bool linear = settings_.filter;
-  const bool native = native_.update(later);
-  cockpit_shown_ = native && settings_.cockpit && native_.frame().has_panel();
+  const bool native = native_->update(later);
+  cockpit_shown_ = native && settings_.cockpit && native_->frame().has_panel();
   const bool looking = update_look();
   if (cockpit_shown_) {
     constexpr double DEGREE = 3.14159265358979323846 / 180;
-    gl_->cockpit(native_, vr::monitor_view(look_[0] * DEGREE, look_[1] * DEGREE, gl_->area_w(), gl_->area_h()));
+    gl_->cockpit(*native_, vr::monitor_view(look_[0] * DEGREE, look_[1] * DEGREE, gl_->area_w(), gl_->area_h()));
   } else if (native) {
-    gl_->scene(native_);
-    gl_->image(native_.overlay().data(), 320, amiga::FB_H, linear, true);
+    gl_->scene(*native_);
+    gl_->image(native_->overlay().data(), 320, FB_H, linear, true);
   } else {
-    gl_->image(m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, linear, false);
+    gl_->image(m_.framebuffer().data(), FB_W, FB_H, linear, false);
   }
   if (menu) {
     const bool changed = draw_help(frame);
@@ -373,7 +374,7 @@ bool Frontend::draw_gl(double later) {
     const ui::Canvas& drawn = menu_.draw(help_.scale() * float(frame.game.h) / float(Menu::H));
     gl_->image(drawn.pixels().data(), drawn.w(), drawn.h(), true, true, menu_fraction(frame.game));
   }
-  return (native && native_.smooth()) || looking;
+  return (native && native_->smooth()) || looking;
 }
 
 bool Frontend::draw_vr(double later, bool& rendered) {
@@ -385,14 +386,14 @@ bool Frontend::draw_vr(double later, bool& rendered) {
   bool moving = false;
   if (step == vr::Session::Step::Render) {
     const bool menu = menu_.open();
-    const bool native = native_.update(later);
-    const bool has_panel = native && native_.frame().has_panel();
+    const bool native = native_->update(later);
+    const bool has_panel = native && native_->frame().has_panel();
     const bool modelled = has_panel && vr_3d_cockpit_;
     if (native) {
-      gl_->vr_set_image(0, native_.panel_overlay().data(), 320, amiga::FB_H, GlView::Alpha::Straight);
-      gl_->vr_set_image(1, native_.hud().data(), 320, amiga::FB_H, GlView::Alpha::Straight);
+      gl_->vr_set_image(0, native_->panel_overlay().data(), 320, FB_H, GlView::Alpha::Straight);
+      gl_->vr_set_image(1, native_->hud().data(), 320, FB_H, GlView::Alpha::Straight);
     } else {
-      gl_->vr_set_image(0, m_.framebuffer().data(), amiga::FB_W, amiga::FB_H, GlView::Alpha::None);
+      gl_->vr_set_image(0, m_.framebuffer().data(), FB_W, FB_H, GlView::Alpha::None);
     }
     if (menu) upload_vr_menu();
     constexpr did::Viewport FLAT_VP{319, 199, 160, 100};
@@ -401,16 +402,16 @@ bool Frontend::draw_vr(double later, bool& rendered) {
       vr_.begin_eye(i);
       gl_->vr_begin_eye(eye.width, eye.height);
       if (native) {
-        gl_->vr_scene_eye(native_, vr_head_, i);
+        gl_->vr_scene_eye(*native_, vr_head_, i);
         if (has_panel) {
-          gl_->vr_cockpit_eye(0, eye, vr_head_.head_from_seat, native_, vr_cockpit_distance_, modelled);
+          gl_->vr_cockpit_eye(0, eye, vr_head_.head_from_seat, *native_, vr_cockpit_distance_, modelled);
           if (!modelled)
-            gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, native_.viewport(), 1.f, true, vr_cockpit_distance_);
+            gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, native_->viewport(), 1.f, true, vr_cockpit_distance_);
           // Collimated HUD symbols at infinity, aligned with the 3D horizon.
-          gl_->vr_screen_eye(1, eye, vr_head_.head_from_seat, native_.viewport(), 1.f, true, 0.f);
+          gl_->vr_screen_eye(1, eye, vr_head_.head_from_seat, native_->viewport(), 1.f, true, 0.f);
         } else {
-          gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, native_.viewport(), 1.f, true, 0.f);
-          gl_->vr_screen_eye(1, eye, vr_head_.head_from_seat, native_.viewport(), 1.f, true, 0.f);
+          gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, native_->viewport(), 1.f, true, 0.f);
+          gl_->vr_screen_eye(1, eye, vr_head_.head_from_seat, native_->viewport(), 1.f, true, 0.f);
         }
       } else {
         gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, FLAT_VP, 0.8f, false, 1.2f);
@@ -418,7 +419,7 @@ bool Frontend::draw_vr(double later, bool& rendered) {
       if (menu) draw_vr_menu(eye);
       vr_.end_eye(i);
     }
-    moving = native && native_.smooth();
+    moving = native && native_->smooth();
   }
   vr_.end_frame();
   int w = 0, h = 0;
@@ -428,11 +429,11 @@ bool Frontend::draw_vr(double later, bool& rendered) {
 }
 
 pilot_card::Frame Frontend::picture_frame() const {
-  if (!menu_.open()) return {VIEW_W, VIEW_H, {0, 0, VIEW_W, VIEW_H}};
-  int w = VIEW_W, h = VIEW_H;
+  if (!menu_.open()) return {VIEW_W, view_h_, {0, 0, VIEW_W, view_h_}};
+  int w = VIEW_W, h = view_h_;
   if (gl_) SDL_GetWindowSizeInPixels(win_, &w, &h);
   else if (!ren_ || !SDL_GetRenderOutputSize(ren_, &w, &h)) SDL_GetWindowSizeInPixels(win_, &w, &h);
-  return pilot_card::place(w, h, VIEW_W, VIEW_H);
+  return pilot_card::place(w, h, VIEW_W, view_h_);
 }
 
 float Frontend::picture_scale(const pilot_card::Frame& frame) const {
@@ -444,6 +445,7 @@ float Frontend::picture_scale(const pilot_card::Frame& frame) const {
 
 pilot_card::Pad Frontend::prompts() const {
   pilot_card::Pad pad = prompts_for(pad_);
+  pad.dos = m_.platform() == Platform::Pc;
   pad.look = gl_ && !vr_on_ && settings_.native && settings_.cockpit;
   return pad;
 }
@@ -523,7 +525,7 @@ bool Frontend::present(double later) {
   const bool menu = menu_.open();
   const pilot_card::Frame frame = picture_frame();
   SDL_SetRenderLogicalPresentation(ren_, frame.w, frame.h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-  SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), amiga::FB_W * 4);
+  SDL_UpdateTexture(tex_, nullptr, m_.framebuffer().data(), FB_W * 4);
   SDL_SetTextureScaleMode(tex_, settings_.filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
   SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
   SDL_RenderClear(ren_);
@@ -581,7 +583,7 @@ void Frontend::show_until_next(double length) {
 
 void Frontend::apply_settings() {
   m_.set_cpu_speed(settings_.cpu_speed);
-  native_.configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance});
+  native_->configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance});
 }
 
 MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options) {
@@ -629,7 +631,7 @@ MenuPage Frontend::main_page() {
   page.items.push_back({.text = "Save...", .select = [this] { open_slots(true); }});
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
-  page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
+  page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, m_.platform() == Platform::Pc ? "386" : "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
   if (!vr_on_) {
     MenuItem scenes = choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}});
     // The choices below it come and go.
@@ -700,30 +702,33 @@ void Frontend::open_controls() {
   auto plain = [&line](const char* text, const char* value) { line(text, [value] { return std::string(value); }); };
   auto face = [this](SDL_GamepadButton b) { return std::string(face_name(pad_, b)); };
   auto hold = [this](bool right) { return std::string(shoulder_name(pad_, right, false)); };
+  const bool dos = m_.platform() == Platform::Pc;
   plain("Fly", "left stick, arrows");
   plain("Throttle", "right stick, - and =");
   line("Fire", [face, this] { return face(SDL_GAMEPAD_BUTTON_SOUTH) + ", " + shoulder_name(pad_, true, true) + ", Space"; });
   line("Next weapon", [face] { return face(SDL_GAMEPAD_BUTTON_EAST) + ", Return"; });
   line("Lock target", [face] { return face(SDL_GAMEPAD_BUTTON_WEST) + ", T"; });
-  line("Drop the lock", [face] { return face(SDL_GAMEPAD_BUTTON_NORTH) + ", X"; });
+  line("Drop the lock", [face, dos] { return face(SDL_GAMEPAD_BUTTON_NORTH) + (dos ? ", Backspace" : ", X"); });
   plain("Brakes", "D-pad up, B");
   plain("Flaps", "D-pad left, F");
   plain("Landing gear", "D-pad down, G");
-  plain("Level the wings", "D-pad right, Home");
-  plain("Chaff", "left stick click, keypad 0");
-  plain("Flare", "right stick click, keypad .");
+  plain(dos ? "Autopilot" : "Level the wings", dos ? "D-pad right, A" : "D-pad right, Home");
+  plain("Chaff", dos ? "left stick click, C" : "left stick click, keypad 0");
+  plain("Flare", dos ? "right stick click, V" : "right stick click, keypad .");
   line("Displays 1, 2, 3", [hold] { return hold(true) + " + left, up, right"; });
   line("Stealth", [hold] { return hold(true) + " + down, S"; });
-  line("Afterburner", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_SOUTH) + ", 8"; });
+  line("Afterburner", [face, hold, dos] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_SOUTH) + (dos ? ", Z" : ", 8"); });
   line("Radar range", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_EAST) + ", R"; });
   line("Cockpit view", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_WEST) + " cycles F1-F4"; });
   line("HUD", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_NORTH) + ", H"; });
-  plain("Outside views", "F5, F6, F9, F10, 4");
-  plain("Ahead, look up, missile", "6, 7, 5");
+  plain("Outside views", dos ? "F5 to F9" : "F5, F6, F9, F10, 4");
+  if (dos) plain("Look up, missile", "F11, F12, F10");
+  else plain("Ahead, look up, missile", "6, 7, 5");
   if (prompts().look) plain("Look around (hold)", "right mouse, left trigger");
   plain("Pause, eject", "P, Escape twice");
-  plain("End on the runway", "Q");
-  plain("Joystick, mouse, keys", "J, M, K");
+  plain("End on the runway", dos ? "Escape" : "Q");
+  if (dos) plain("Displays, sound, detail", "M, Q, D");
+  else plain("Joystick, mouse, keys", "J, M, K");
   if (vr_on_) plain("Recentre VR view", "Ctrl+R");
   plain("This menu", "Start, F12");
   page.items.push_back({.text = "Gamepad", .value = [this] {
@@ -844,7 +849,7 @@ std::string Frontend::load_state(const fs::path& path) {
   const std::string error = read_state(path, m_, store_.checksum());
   if (error.empty()) {
     input_.forget();
-    native_.forget();
+    native_->forget();
     mouse_[0] = mouse_[1] = 0;
     if (audio_) SDL_ClearAudioStream(audio_);
   }
@@ -938,7 +943,7 @@ void Frontend::move_mouse(float dx, float dy) {
   }
   int w = 1, h = 1;
   SDL_GetWindowSize(win_, &w, &h);
-  const double f = COUNTS_PER_PIXEL * 320.0 / std::max(1, std::min(w, h * VIEW_W / VIEW_H));
+  const double f = COUNTS_PER_PIXEL * 320.0 / std::max(1, std::min(w, h * VIEW_W / view_h_));
   mouse_[0] += dx * f;
   mouse_[1] += dy * f;
 }
@@ -1047,7 +1052,7 @@ bool Frontend::script_event(const ScriptEvent& e) {
     std::string name = arg(0);
     std::replace(name.begin(), name.end(), '_', ' ');
     const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
-    if (amiga_rawkey(sc) < 0) return false;
+    if (key_code(m_.platform(), sc) < 0) return false;
     if (arg(1) == "down" || arg(1) == "up") input_.key(sc, arg(1) == "down");
     else input_.tap(sc);
   } else if (e.cmd == "joy") {
@@ -1065,7 +1070,7 @@ bool Frontend::script_event(const ScriptEvent& e) {
   } else if (e.cmd == "lmb" || e.cmd == "rmb") {
     m_.mouse_button(e.cmd == "rmb", num(0) != 0);
   } else if (e.cmd == "shot") {
-    return written(write_ppm(arg(0), m_.framebuffer(), amiga::FB_W, amiga::FB_H, 2));
+    return written(write_ppm(arg(0), m_.framebuffer(), FB_W, FB_H, 2));
   } else if (e.cmd == "view") {
     if (vr_on_ && gl_) {
       bool rendered = false;
@@ -1080,9 +1085,9 @@ bool Frontend::script_event(const ScriptEvent& e) {
       const std::vector<uint32_t> pixels = gl_->read(w, h);
       return written(write_ppm(arg(0), pixels, w, h, 1));
     }
-    const std::vector<uint32_t>* pixels = native_.update() ? native_.picture(CPU_SCALE) : nullptr;
+    const std::vector<uint32_t>* pixels = native_->update() ? native_->picture(CPU_SCALE) : nullptr;
     if (!pixels) fprintf(stderr, "f29rx: no native scene\n");
-    return pixels && written(write_ppm(arg(0), *pixels, 320 * CPU_SCALE, amiga::FB_H * CPU_SCALE, 1));
+    return pixels && written(write_ppm(arg(0), *pixels, 320 * CPU_SCALE, FB_H * CPU_SCALE, 1));
   } else if (e.cmd == "save" || e.cmd == "load") {
     const std::string error = e.cmd == "save" ? write_state(arg(0), m_, store_.checksum()) : load_state(arg(0));
     if (!error.empty()) fprintf(stderr, "f29rx: %s\n", error.c_str());
@@ -1107,15 +1112,17 @@ bool Frontend::script_event(const ScriptEvent& e) {
     look_fixed_ = true;
   } else if (e.cmd == "ram") {
     std::ofstream out(arg(0), std::ios::binary);
-    out.write(reinterpret_cast<const char*>(m_.ram), std::streamsize(m_.ram_size));
+    out.write(reinterpret_cast<const char*>(m_.memory()), std::streamsize(m_.memory_size()));
     return written(bool(out.flush()));
   } else if (e.cmd == "profile") {
-    if (!m_.profile) {
-      m_.profile = std::make_unique<amiga::Machine::Profile>();
-      m_.profile->count.resize(m_.ram_size / 2);
+    auto* amiga = dynamic_cast<amiga::Machine*>(&m_);
+    if (!amiga) return false;
+    if (!amiga->profile) {
+      amiga->profile = std::make_unique<amiga::Machine::Profile>();
+      amiga->profile->count.resize(amiga->ram_size / 2);
     } else {
-      const bool ok = m_.write_profile(arg(0));
-      m_.profile.reset();
+      const bool ok = amiga->write_profile(arg(0));
+      amiga->profile.reset();
       return written(ok);
     }
   } else if (e.cmd == "quit") {

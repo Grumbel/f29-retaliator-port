@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace amiga {
+namespace state {
 
 class State {
 public:
@@ -68,4 +68,6 @@ private:
   size_t pos_ = 0;
 };
 
-}  // namespace amiga
+}  // namespace state
+
+using state::State;

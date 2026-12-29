@@ -8,6 +8,7 @@
 
 #include "amiga/cia.hpp"
 #include "amiga/floppy.hpp"
+#include "computer.hpp"
 #include "m68k/cpu.hpp"
 
 #include <algorithm>
@@ -21,21 +22,10 @@
 
 namespace amiga {
 
-// Visible part of the display: 320x200 lores pixels at the standard position,
-// stored with two host pixels per lores pixel so that hires fits as well.
-constexpr int FB_W = 640, FB_H = 200;
+// The 320x200 pixels of the display that are shown, at the standard position.
 constexpr int FB_HSTART = 0x81, FB_VSTART = 0x2C;
 
 enum class Video { NTSC, PAL };
-constexpr int MAX_CPU_SPEED = 16;
-
-class Host {
-public:
-  virtual ~Host() = default;
-  virtual int audio_rate() const = 0;
-  // Once per frame: FB_W x FB_H XRGB pixels and interleaved stereo samples.
-  virtual void frame(const uint32_t* pixels, const int16_t* audio, size_t audio_frames) = 0;
-};
 
 class Machine;
 
@@ -57,7 +47,7 @@ struct LineInfo {
   std::array<uint16_t, 32> palette{};
 };
 
-class Machine final : public m68k::Bus {
+class Machine final : public Computer, public m68k::Bus {
 public:
   struct Config {
     Video video = Video::PAL;
@@ -70,8 +60,8 @@ public:
 
   // Insert the first disk and prepare the CPU to run its boot block.
   bool boot(std::vector<std::vector<uint8_t>> disks);
-  // Emulate until the end of the current video frame.
-  void run_frame();
+  Platform platform() const override { return Platform::Amiga; }
+  void run_frame() override;
   void set_disk_speed(int speed) { config_.disk_speed = std::clamp(speed, 1, 100); }
 
   // For observers: lets the CPU wait at `pc`, where it is now, for a number of
@@ -82,13 +72,9 @@ public:
   void mark(size_t i) { mark_age_[i] = 0; }
   uint32_t since_mark(size_t i) const { return mark_age_[i]; }
 
-  void set_host(Host* host) { host_ = host; }
-  bool halted() const { return halted_; }
-  uint64_t frame_count() const { return frame_count_; }
-  double frames_per_second() const { return clock_hz_ / (line_clocks_ * double(lines_)); }
-  const std::vector<uint32_t>& framebuffer() const { return fb_; }
-
-  // XRGB pixels; the top byte is 255 where a hardware sprite is on top.
+  bool halted() const override { return halted_; }
+  double picture_height() const override { return 4 * 600.0 / 1024; }  // 200 of 256 lines
+  double frames_per_second() const override { return clock_hz_ / (line_clocks_ * double(lines_)); }
   const std::array<LineInfo, FB_H>& lines() const { return line_info_; }
 
   // Up to 8; each gets only the hooks it asked for.
@@ -96,18 +82,20 @@ public:
   void hook(const Observer* observer, uint32_t pc) { if (pc / 2 < hooks_.size()) hooks_[pc / 2] |= bit(observer); }
   void clear_hooks(const Observer* observer) { for (uint8_t& h : hooks_) h &= uint8_t(~bit(observer)); }
 
-  // Savestates hold everything but the contents of the disk, so that loading
-  // an old one does not take back what the game has saved since. Only between
-  // two frames. If loading fails, nothing changes.
-  std::vector<uint8_t> save_state();
-  bool load_state(std::vector<uint8_t> data);
-  int cpu_speed() const { return config_.cpu_speed; }
-  void set_cpu_speed(int speed);
+  std::vector<uint8_t> save_state() override;
+  bool load_state(std::vector<uint8_t> data) override;
+  int cpu_speed() const override { return config_.cpu_speed; }
+  void set_cpu_speed(int speed) override;
 
-  void key(uint8_t rawkey, bool down);
-  void mouse_move(int dx, int dy);
-  void mouse_button(int button, bool down);  // 0 = left, 1 = right
-  void joystick(bool up, bool down, bool left, bool right, bool fire, bool fire2 = false);
+  void key(uint8_t rawkey, bool down) override;
+  void mouse_move(int dx, int dy) override;
+  void mouse_button(int button, bool down) override;
+  void joystick(bool up, bool down, bool left, bool right, bool fire, bool fire2 = false) override;
+
+  uint64_t saved_writes() const override { return floppy.writes(0); }
+  std::vector<uint8_t> saved_data() const override { return floppy.image(0); }
+  const uint8_t* memory() const override { return chip_.data(); }
+  size_t memory_size() const override { return chip_.size(); }
 
   // Execution profile for reverse engineering: per instruction address the
   // number of executions, and the calls (JSR/BSR) seen. Off unless enabled.
@@ -204,9 +192,7 @@ private:
   void audio_line();
 
   Config config_;
-  Host* host_ = nullptr;
   std::vector<uint8_t> chip_;
-  std::vector<uint32_t> fb_;
   std::array<LineInfo, FB_H> line_info_{};
   std::vector<Observer*> observers_;
   std::vector<uint8_t> hooks_;  // per instruction word, one bit for each observer
@@ -218,7 +204,6 @@ private:
   int lines_ = 0;           // scanlines per frame
   int64_t line_start_ = 0;  // cpu.cycles at the start of the current line
   int vpos_ = 0;
-  uint64_t frame_count_ = 0;
   uint32_t hold_pc_ = 0, hold_frames_ = 0;
   std::array<uint32_t, MARKS> mark_age_{};
   bool frame_done_ = false;

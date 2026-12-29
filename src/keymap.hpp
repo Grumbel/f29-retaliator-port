@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Host keyboard to Amiga raw key codes.
+// Host keyboard to the codes of the emulated one.
 #pragma once
+
+#include "computer.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -59,4 +61,69 @@ inline int amiga_rawkey(SDL_Scancode sc) {
     case SDL_SCANCODE_LGUI: return 0x66; case SDL_SCANCODE_RGUI: return 0x67;
     default: return -1;
   }
+}
+
+// Scan codes of set 1. The keypad stands for the keys that were added later.
+inline int pc_scancode(SDL_Scancode sc) {
+  switch (sc) {
+    case SDL_SCANCODE_ESCAPE: return 0x01; case SDL_SCANCODE_1: return 0x02; case SDL_SCANCODE_2: return 0x03;
+    case SDL_SCANCODE_3: return 0x04; case SDL_SCANCODE_4: return 0x05; case SDL_SCANCODE_5: return 0x06;
+    case SDL_SCANCODE_6: return 0x07; case SDL_SCANCODE_7: return 0x08; case SDL_SCANCODE_8: return 0x09;
+    case SDL_SCANCODE_9: return 0x0A; case SDL_SCANCODE_0: return 0x0B; case SDL_SCANCODE_MINUS: return 0x0C;
+    case SDL_SCANCODE_EQUALS: return 0x0D; case SDL_SCANCODE_BACKSPACE: return 0x0E;
+    case SDL_SCANCODE_TAB: return 0x0F; case SDL_SCANCODE_Q: return 0x10; case SDL_SCANCODE_W: return 0x11;
+    case SDL_SCANCODE_E: return 0x12; case SDL_SCANCODE_R: return 0x13; case SDL_SCANCODE_T: return 0x14;
+    case SDL_SCANCODE_Y: return 0x15; case SDL_SCANCODE_U: return 0x16; case SDL_SCANCODE_I: return 0x17;
+    case SDL_SCANCODE_O: return 0x18; case SDL_SCANCODE_P: return 0x19;
+    case SDL_SCANCODE_LEFTBRACKET: return 0x1A; case SDL_SCANCODE_RIGHTBRACKET: return 0x1B;
+    case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_RETURN: return 0x1C;
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return 0x1D; case SDL_SCANCODE_A: return 0x1E;
+    case SDL_SCANCODE_S: return 0x1F; case SDL_SCANCODE_D: return 0x20; case SDL_SCANCODE_F: return 0x21;
+    case SDL_SCANCODE_G: return 0x22; case SDL_SCANCODE_H: return 0x23; case SDL_SCANCODE_J: return 0x24;
+    case SDL_SCANCODE_K: return 0x25; case SDL_SCANCODE_L: return 0x26;
+    case SDL_SCANCODE_SEMICOLON: return 0x27; case SDL_SCANCODE_APOSTROPHE: return 0x28;
+    case SDL_SCANCODE_GRAVE: return 0x29; case SDL_SCANCODE_LSHIFT: return 0x2A;
+    case SDL_SCANCODE_BACKSLASH: return 0x2B; case SDL_SCANCODE_Z: return 0x2C;
+    case SDL_SCANCODE_X: return 0x2D; case SDL_SCANCODE_C: return 0x2E; case SDL_SCANCODE_V: return 0x2F;
+    case SDL_SCANCODE_B: return 0x30; case SDL_SCANCODE_N: return 0x31; case SDL_SCANCODE_M: return 0x32;
+    case SDL_SCANCODE_COMMA: return 0x33; case SDL_SCANCODE_PERIOD: return 0x34;
+    case SDL_SCANCODE_KP_DIVIDE: case SDL_SCANCODE_SLASH: return 0x35; case SDL_SCANCODE_RSHIFT: return 0x36;
+    case SDL_SCANCODE_KP_MULTIPLY: return 0x37; case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return 0x38;
+    case SDL_SCANCODE_SPACE: return 0x39; case SDL_SCANCODE_CAPSLOCK: return 0x3A;
+    case SDL_SCANCODE_F1: return 0x3B; case SDL_SCANCODE_F2: return 0x3C; case SDL_SCANCODE_F3: return 0x3D;
+    case SDL_SCANCODE_F4: return 0x3E; case SDL_SCANCODE_F5: return 0x3F; case SDL_SCANCODE_F6: return 0x40;
+    case SDL_SCANCODE_F7: return 0x41; case SDL_SCANCODE_F8: return 0x42; case SDL_SCANCODE_F9: return 0x43;
+    case SDL_SCANCODE_F10: return 0x44; case SDL_SCANCODE_NUMLOCKCLEAR: return 0x45;
+    case SDL_SCANCODE_SCROLLLOCK: return 0x46; case SDL_SCANCODE_HOME: case SDL_SCANCODE_KP_7: return 0x47;
+    case SDL_SCANCODE_KP_8: case SDL_SCANCODE_UP: return 0x48;
+    case SDL_SCANCODE_KP_9: case SDL_SCANCODE_PAGEUP: return 0x49; case SDL_SCANCODE_KP_MINUS: return 0x4A;
+    case SDL_SCANCODE_KP_4: case SDL_SCANCODE_LEFT: return 0x4B; case SDL_SCANCODE_KP_5: return 0x4C;
+    case SDL_SCANCODE_KP_6: case SDL_SCANCODE_RIGHT: return 0x4D; case SDL_SCANCODE_KP_PLUS: return 0x4E;
+    case SDL_SCANCODE_END: case SDL_SCANCODE_KP_1: return 0x4F;
+    case SDL_SCANCODE_DOWN: case SDL_SCANCODE_KP_2: return 0x50;
+    case SDL_SCANCODE_KP_3: case SDL_SCANCODE_PAGEDOWN: return 0x51;
+    case SDL_SCANCODE_INSERT: case SDL_SCANCODE_KP_0: return 0x52;
+    case SDL_SCANCODE_DELETE: case SDL_SCANCODE_KP_PERIOD: return 0x53;
+    case SDL_SCANCODE_NONUSBACKSLASH: return 0x56; case SDL_SCANCODE_F11: return 0x57;
+    case SDL_SCANCODE_F12: return 0x58;
+    default: return -1;
+  }
+}
+
+// The key of the DOS version for what this one does in the Amiga version, where
+// they are not the same.
+inline SDL_Scancode game_key(Platform platform, SDL_Scancode amiga) {
+  if (platform != Platform::Pc) return amiga;
+  switch (amiga) {
+    case SDL_SCANCODE_X: return SDL_SCANCODE_BACKSPACE;   // drop the lock
+    case SDL_SCANCODE_8: return SDL_SCANCODE_Z;           // afterburner
+    case SDL_SCANCODE_KP_0: return SDL_SCANCODE_C;        // chaff
+    case SDL_SCANCODE_KP_PERIOD: return SDL_SCANCODE_V;   // flare
+    case SDL_SCANCODE_HOME: return SDL_SCANCODE_A;        // level the wings: autopilot
+    default: return amiga;
+  }
+}
+
+inline int key_code(Platform platform, SDL_Scancode sc) {
+  return platform == Platform::Pc ? pc_scancode(sc) : amiga_rawkey(sc);
 }

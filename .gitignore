@@ -5,3 +5,5 @@ result*
 *.o
 *~
 __pycache__/
+RETAL.*
+*.EXE

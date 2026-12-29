@@ -5,14 +5,16 @@
 // MFM bit stream that the game's trackloader reads through disk DMA.
 #pragma once
 
-#include "amiga/disk_image.hpp"
+#include "state.hpp"
 
 #include <cstdint>
 #include <vector>
 
 namespace amiga {
 
-class State;
+using state::State;
+
+constexpr size_t ADF_SIZE = 901120;
 
 class Floppy {
 public:

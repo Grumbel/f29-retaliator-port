@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Savestate names, and a load that refuses a file before it changes the machine.
+#include "amiga/machine.hpp"
 #include "disk_store.hpp"
 #include "slots.hpp"
 

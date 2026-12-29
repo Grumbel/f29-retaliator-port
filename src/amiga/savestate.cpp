@@ -4,7 +4,7 @@
 // Savestates: everything that determines how the machine goes on, except for
 // the contents of the disks (see machine.hpp). Taken between two frames.
 #include "amiga/machine.hpp"
-#include "amiga/state.hpp"
+#include "state.hpp"
 
 namespace amiga {
 

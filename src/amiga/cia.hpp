@@ -5,11 +5,13 @@
 // (keyboard) and the interrupt control register.
 #pragma once
 
+#include "state.hpp"
+
 #include <cstdint>
 
 namespace amiga {
 
-class State;
+using state::State;
 
 class Cia {
 public:

@@ -3,6 +3,7 @@
 
 // Draws the scenes of the running game natively and compares each pixel with
 // what the game has drawn itself. See docs/rendering.md.
+#include "amiga/machine.hpp"
 #include "did/exact.hpp"
 #include "disk_store.hpp"
 #include "files.hpp"
@@ -305,13 +306,13 @@ int main(int argc, char** argv) {
     return 2;
   }
   DiskStore store;
-  std::vector<std::vector<uint8_t>> disks;
+  media::Game game;
   std::string error;
-  if (!store.open({disk}, "", false, disks, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
+  if (!store.open({disk}, DiskStore::Which::Amiga, "", false, game, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
   int result = 0;
   for (const std::string& state : states) {
     auto machine = std::make_unique<amiga::Machine>(amiga::Machine::Config{});
-    if (!machine->boot(disks)) return 1;
+    if (!machine->boot({game.disk})) return 1;
     const std::string error = read_state(state, *machine, store.checksum());
     if (!error.empty() || machine->read32(TREE) != 0x203AFF68) {
       fprintf(stderr, "%s: %s\n", state.c_str(), error.empty() ? "not in flight" : error.c_str());
@@ -322,12 +323,12 @@ int main(int argc, char** argv) {
     unsigned scenes = 0;
     try {
       if (!picture.empty()) {
-        NativeView view(*machine);
-        view.configure({true, false, distance});
+        const std::unique_ptr<NativeView> view = NativeView::create(*machine);
+        view->configure({true, false, distance});
         for (int i = 0; i < frames && !machine->halted(); ++i) {
           machine->run_frame();
-          if (const std::vector<uint32_t>* pixels = view.update() ? view.picture(scale) : nullptr) {
-            if (write_ppm(picture, *pixels, 320 * scale, amiga::FB_H * scale, 1)) return 0;
+          if (const std::vector<uint32_t>* pixels = view->update() ? view->picture(scale) : nullptr) {
+            if (write_ppm(picture, *pixels, 320 * scale, FB_H * scale, 1)) return 0;
             throw std::runtime_error("cannot write " + picture);
           }
         }

@@ -6,12 +6,14 @@
 #pragma once
 
 #include "amiga/machine.hpp"
+#include "computer.hpp"
 #include "disk_store.hpp"
 #include "files.hpp"
 #include "gl_view.hpp"
 #include "input.hpp"
 #include "menu.hpp"
 #include "native_view.hpp"
+#include "pc/machine.hpp"
 #include "pilot_card.hpp"
 #include "script.hpp"
 #include "settings.hpp"
@@ -27,6 +29,8 @@
 struct Options {
   int width = 0, height = 0;           // of the window, 0 = by scale
   amiga::Machine::Config machine;
+  pc::Machine::Config pc;
+  DiskStore::Which which = DiskStore::Which::Any;
   std::vector<std::string> disks;
   std::string script, wav, save_dir;
   int scale = 3, cpu_speed = 0;
@@ -35,13 +39,14 @@ struct Options {
   long frames = -1;
 };
 
-class Frontend : public amiga::Host {
+class Frontend : public Host {
 public:
   static constexpr int AUDIO_RATE = 48000;
-  // 320x200 of the 320x256 pixels that fill a 4:3 PAL screen.
+  // Units of the picture. The height depends on the machine, see
+  // Computer::picture_height(); this is the Amiga's.
   static constexpr int VIEW_W = 1024, VIEW_H = 600;
 
-  Frontend(const Options& opt, amiga::Machine& machine, DiskStore& store);
+  Frontend(const Options& opt, Computer& machine, DiskStore& store);
   ~Frontend() override;
 
   bool init();
@@ -114,10 +119,11 @@ private:
   bool script_event(const ScriptEvent& e);
 
   const Options& opt_;
-  amiga::Machine& m_;
+  Computer& m_;
+  int view_h_ = VIEW_H;
   DiskStore& store_;
   Input input_;
-  NativeView native_;
+  std::unique_ptr<NativeView> native_;
   Settings settings_;
   std::filesystem::path settings_path_;
   struct SavedState {

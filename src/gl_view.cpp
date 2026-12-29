@@ -457,7 +457,7 @@ void GlView::scene(const NativeView& view) {
   view.draw(triangles);
 
   // The whole pixels that the scene covers, and its size in their units.
-  const double height = area_.h * (v.max_y + 1.0) / amiga::FB_H;
+  const double height = area_.h * (v.max_y + 1.0) / FB_H;
   resize_scene(area_.w, std::max(1, int(std::ceil(height))));
   gl.BindFramebuffer(GL_FRAMEBUFFER, samples_fbo_);
   gl.Viewport(0, 0, scene_w_, scene_h_);
@@ -482,8 +482,8 @@ void GlView::scene(const NativeView& view) {
 void GlView::cockpit(const NativeView& view, const vr::HeadView& head) {
   auto& gl = *gl_;
   const vr::EyeView& eye = head.eye[0];
-  vr_set_image(0, view.panel_overlay().data(), 320, amiga::FB_H, Alpha::Straight);
-  vr_set_image(1, view.hud().data(), 320, amiga::FB_H, Alpha::Straight);
+  vr_set_image(0, view.panel_overlay().data(), 320, FB_H, Alpha::Straight);
+  vr_set_image(1, view.hud().data(), 320, FB_H, Alpha::Straight);
   resize_scene(eye.width, eye.height);
   gl.BindFramebuffer(GL_FRAMEBUFFER, samples_fbo_);
   vr_begin_eye(eye.width, eye.height);

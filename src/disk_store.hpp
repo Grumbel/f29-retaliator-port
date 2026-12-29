@@ -1,19 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Finds the disk among the files given, and keeps what belongs to them.
-// The original images are never modified: a disk the game has written to is
-// saved as a copy, named after the original's checksum.
+// Finds the game among the files given, and keeps what belongs to it.
+// The original files are never modified: a disk the Amiga version has written to
+// is saved as a copy, and so is the pilot's log of the DOS version. They are
+// named after the checksum of the original.
 #pragma once
 
-#include "amiga/disk_image.hpp"
-#include "amiga/floppy.hpp"
+#include "computer.hpp"
+#include "media.hpp"
+#include "pc/machine.hpp"
 #include "settings.hpp"
 
 #include <zlib.h>
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -85,113 +86,127 @@ inline StateFiles find_state_files(const std::filesystem::path& root) {
 
 class DiskStore {
 public:
-  static constexpr size_t DISKS = 1;
+  static constexpr size_t DISKS = 1;  // of the Amiga version
 
   // What to do when there is no usable disk.
   static constexpr const char* HINT =
 #ifdef __EMSCRIPTEN__
-      "Choose an ADF image of F-29 Retaliator, or a ZIP file with one inside. "
+      "Choose an ADF image of the Amiga version of F-29 Retaliator, or a ZIP file with one or with the DOS version inside. "
 #else
-      "The game's disk is not included. Put an ADF image of F-29 Retaliator, or a ZIP file with one inside, "
-      "in the folder f29rx is started from, or start f29rx with that file. "
+      "The game is not included. Put an ADF image of the Amiga version of F-29 Retaliator, the directory of the DOS "
+      "version, or a ZIP file with one of them, in the folder f29rx is started from, or start f29rx with it. "
 #endif
-      "The version named [cr SKR] is known to work.";
+      "Of the Amiga versions, [cr SKR] is known to work. The DOS version has the files RETAL.00 and RETAL.01.";
+
+  enum class Which { Any, Amiga, Pc };
 
   // False with the reason, for the user to read, in `error`.
-  bool open(const std::vector<std::string>& paths, const std::string& save_dir, bool save,
-            std::vector<std::vector<uint8_t>>& disks, std::string& error) {
-    std::vector<amiga::DiskImage> found;
+  bool open(const std::vector<std::string>& paths, Which which, const std::string& save_dir, bool save,
+            media::Game& game, std::string& error) {
+    std::vector<media::Game> found;
     for (const std::string& path : paths)
-      if (!amiga::read_disk_images(path, found, error)) {
+      if (!media::find_games(path, found, error)) {
         std::error_code ec;
         const std::filesystem::path full = std::filesystem::canonical(path, ec);  // "." says little
         error = (ec ? path : full.string()) + ": " + error + "\n\n" + HINT;
         return false;
       }
-    disks.assign(DISKS, {});
-    if (!choose(found, disks)) {
+    if (which != Which::Any) {
+      const Platform platform = which == Which::Pc ? Platform::Pc : Platform::Amiga;
+      std::erase_if(found, [&](const media::Game& g) { return g.platform != platform; });
+      if (found.empty()) {
+        error = std::string("There is no ") + (which == Which::Pc ? "DOS" : "Amiga") + " version of the game here.\n\n" + HINT;
+        return false;
+      }
+    }
+    const media::Game* pick = choose(found);
+    if (!pick) {
       error = std::string("Several disk images, but none is known to be the game's. Use a single one.\n\n") + HINT;
       return false;
     }
+    game = *pick;
+    checksum_ = checksum_of(game);
+    printf("f29rx: %s: %s\n", game.platform == Platform::Pc ? "DOS version" : "disk", game.name.c_str());
     const std::filesystem::path dir = save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
     if (dir.empty()) return true;
     root_ = dir;
     if (!save) return true;
-    for (size_t i = 0; i < DISKS; ++i) {
-      paths_[i] = dir / (name(i) + ".adf");
-      if (!std::filesystem::exists(paths_[i])) continue;
-      std::vector<amiga::DiskImage> saved;
-      if (!amiga::read_disk_images(paths_[i].string(), saved, error)) {
-        error = paths_[i].string() + ": " + error +
-                "\n\nThis is the port's own copy of the disk, with the pilot's log. Without it, f29rx starts with the original.";
-        return false;
-      }
-      disks[i] = std::move(saved[0].data);
+    char name[32];
+    snprintf(name, sizeof name, game.platform == Platform::Pc ? "dos-%08x.log" : "disk1-%08x.adf", checksum_);
+    path_ = dir / name;
+    std::error_code ec;
+    if (!std::filesystem::exists(path_, ec)) return true;
+    std::ifstream in(path_, std::ios::binary);
+    std::vector<uint8_t> saved((std::istreambuf_iterator<char>(in)), {});
+    if (game.platform == Platform::Pc && in && !saved.empty()) {
+      game.files[pc::Machine::SAVED_FILE] = std::move(saved);
+    } else if (game.platform == Platform::Amiga && in && saved.size() == game.disk.size()) {
+      game.disk = std::move(saved);
+    } else {
+      error = path_.string() + ": cannot be read, or has the wrong size." +
+              "\n\nThis is the port's own copy, with the pilot's log. Without it, f29rx starts with the original.";
+      return false;
     }
     return true;
   }
 
-  // Called every frame; writes a disk once it has been idle for a second.
-  void update(const amiga::Floppy& floppy, bool now = false) {
-    for (size_t i = 0; i < DISKS; ++i) {
-      if (floppy.writes(i) != seen_[i]) { seen_[i] = floppy.writes(i); idle_[i] = 0; }
-      if (paths_[i].empty() || seen_[i] == saved_[i] || (!now && ++idle_[i] < 50)) continue;
-      saved_[i] = seen_[i];
-      write(paths_[i], floppy.image(i));
-    }
+  // Called every frame; writes what the game has saved once that is a second ago.
+  void update(const Computer& machine, bool now = false) {
+    const uint64_t writes = machine.saved_writes();
+    if (writes != seen_) { seen_ = writes; idle_ = 0; }
+    if (path_.empty() || seen_ == saved_ || (!now && ++idle_ < 50)) return;
+    saved_ = seen_;
+    write(path_, machine.saved_data());
   }
 
-  uint32_t checksum() const { return checksum_[0]; }
+  uint32_t checksum() const { return checksum_; }
   // Empty when there is nowhere to put them.
   std::filesystem::path states_dir() const { return root_.empty() ? root_ : root_ / "savestates"; }
   std::vector<std::filesystem::path> state_files() const { return find_state_files(root_).existing; }
   std::filesystem::path new_state_path() const { return find_state_files(root_).next; }
 
 private:
-  // Dumps that are known to work together, the preferred ones first.
-  struct Known { uint32_t crc; size_t disk; };
-  static constexpr Known KNOWN[] = {
-      {0x91e9e134, 0},  // [cr SKR]
-  };
+  // Dumps of the Amiga version that are known to work, the preferred ones first.
+  static constexpr uint32_t KNOWN[] = {0x91e9e134};  // [cr SKR]
 
-  bool choose(std::vector<amiga::DiskImage>& found, std::vector<std::vector<uint8_t>>& disks) {
-    std::array<amiga::DiskImage*, DISKS> pick{};
-    for (const Known& k : KNOWN)
-      for (amiga::DiskImage& d : found)
-        if (!pick[k.disk] && crc(d) == k.crc) pick[k.disk] = &d;
-    if (found.size() == DISKS)  // an unknown one: try it
-      for (size_t i = 0; i < DISKS; ++i) if (!pick[i]) pick[i] = &found[i];
-    for (size_t i = 0; i < DISKS; ++i) {
-      if (!pick[i]) return false;
-      checksum_[i] = crc(*pick[i]);
-      disks[i] = pick[i]->data;
-      printf("f29rx: disk: %s\n", pick[i]->name.c_str());
+  static const media::Game* choose(const std::vector<media::Game>& found) {
+    const media::Game* amiga = nullptr;
+    const media::Game* dos = nullptr;
+    size_t disks = 0;
+    for (const media::Game& g : found) {
+      if (g.platform == Platform::Pc) { if (!dos) dos = &g; continue; }
+      amiga = &g;
+      ++disks;
     }
-    return true;
+    for (const uint32_t known : KNOWN)
+      for (const media::Game& g : found)
+        if (g.platform == Platform::Amiga && checksum_of(g) == known) return &g;
+    if (dos) return dos;
+    return disks == 1 ? amiga : nullptr;  // an unknown one: try it
   }
 
-  static uint32_t crc(const amiga::DiskImage& d) { return uint32_t(crc32(0, d.data.data(), uInt(d.data.size()))); }
-  std::string name(size_t i) const {
-    char text[32];
-    snprintf(text, sizeof text, "disk%zu-%08x", i + 1, checksum_[i]);
-    return text;
+  static uint32_t checksum_of(const media::Game& game) {
+    auto add = [](uint32_t crc, const std::vector<uint8_t>& data) { return uint32_t(crc32(crc, data.data(), uInt(data.size()))); };
+    if (game.platform == Platform::Amiga) return add(0, game.disk);
+    uint32_t crc = 0;
+    for (const auto& [name, data] : game.files) if (name != pc::Machine::SAVED_FILE) crc = add(crc, data);
+    return crc;
   }
 
-  static void write(const std::filesystem::path& path, const std::vector<uint8_t>& image) {
+  static void write(const std::filesystem::path& path, const std::vector<uint8_t>& data) {
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     std::filesystem::path tmp = path;
     tmp += ".tmp";
     std::ofstream out(tmp, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size()));
+    out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
     out.close();
     if (out) std::filesystem::rename(tmp, path, ec);
-    if (!out || ec) fprintf(stderr, "f29rx: cannot save the disk to %s\n", path.c_str());
+    if (!out || ec) fprintf(stderr, "f29rx: cannot save %s\n", path.string().c_str());
   }
 
-  std::array<std::filesystem::path, DISKS> paths_;
-  std::filesystem::path root_;
-  std::array<uint32_t, DISKS> checksum_{};  // of the original disks
-  std::array<uint64_t, DISKS> seen_{}, saved_{};
-  std::array<int, DISKS> idle_{};
+  std::filesystem::path path_, root_;
+  uint32_t checksum_ = 0;  // of the original
+  uint64_t seen_ = 0, saved_ = 0;
+  int idle_ = 0;
 };

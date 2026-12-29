@@ -2,17 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Takes the 3D scenes out of the running game, to be drawn natively, and what
-// the game shows over them, like the cockpit and HUD.
+// the game shows over them, like the cockpit and HUD. How a scene is found in the
+// memory of the Amiga is in native_amiga.cpp, and of the PC in native_pc.cpp.
 #pragma once
 
-#include "amiga/machine.hpp"
+#include "computer.hpp"
 #include "did/frame.hpp"
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
-class NativeView final : public amiga::Observer {
+class NativeView {
 public:
   static constexpr int MAX_SCALE = 8;
   struct Config {
@@ -21,12 +23,12 @@ public:
     int distance = 4;    // how far one can see, multiple of the original
   };
 
-  explicit NativeView(amiga::Machine& machine);
-  ~NativeView() override;
+  static std::unique_ptr<NativeView> create(Computer& machine);
+  virtual ~NativeView() = default;
 
   void configure(const Config& config);
   // After loading a savestate.
-  void forget();
+  virtual void forget();
 
   // Prepares a picture that is shown `later`, 0 to 1 frames after the last one of
   // the machine. False if there is no scene.
@@ -38,7 +40,7 @@ public:
   void draw_frame(const did::Frame& frame, did::Painter& out) const;
   const did::Frame& frame() const { return now_; }
   const did::Viewport& viewport() const { return now_.viewport; }
-  did::Guest guest() const { return did::Guest(m_.ram, m_.ram_size); }
+  virtual did::Guest guest() const = 0;  // memory in the layout of the Amiga version
   // XRGB for the styles of did::FILL. KEEP is half transparent, as is the top
   // byte then; else that is 255.
   std::array<uint32_t, did::FILLS> colours() const;
@@ -52,8 +54,21 @@ public:
   // that is not possible.
   const std::vector<uint32_t>* picture(int scale);
 
-  void execute(amiga::Machine& machine, uint32_t pc) override;
-  void memory_write(uint32_t addr, uint16_t opaque) override;
+protected:
+  explicit NativeView(Computer& machine) : machine_(machine) {}
+
+  // The screen buffer that is displayed, and the 16 colours of a line of it.
+  virtual uint32_t shown_screen() const = 0;
+  virtual std::array<uint32_t, 16> palette(size_t y) const = 0;
+
+  // The game is about to draw a scene to a screen buffer; what it draws next is
+  // the HUD; that is done; and it is about to show the buffer.
+  void record(uint32_t screen);
+  bool begin_hud(uint32_t screen);  // false if there is no scene
+  void end_hud() { hud_screen_ = nullptr; }
+  void hud_pixel(int x, int y);
+  void show(uint32_t screen);
+  bool on() const { return config_.on; }
 
 private:
   // What has been drawn to one of the game's screen buffers.
@@ -62,19 +77,16 @@ private:
     bool finished = false;
     int height = 0;              // in original pixels
     std::vector<uint8_t> exact;  // colours of the original
-    std::vector<uint8_t> hud_mask;  // 320x200: 1 where $162be drew HUD ink
+    std::vector<uint8_t> hud_mask;  // 320x200: 1 where the HUD has been drawn
     did::Frame frame;
   };
 
-  void stop_hud_watch();
-  void record(uint32_t screen);
   did::Frame at(double time) const;
 
-  amiga::Machine& m_;
+  Computer& machine_;
   Config config_;
   std::array<Screen, 2> screens_;
   Screen* hud_screen_ = nullptr;
-  uint32_t hud_base_ = 0;
   did::Frame now_, from_, to_;  // to_ is the last step of the game
   bool moving_ = false;         // from_ and to_ are valid
   // Times are in frames of the machine. What happens while frame_count() is n is
@@ -83,3 +95,6 @@ private:
   double step_length_ = 4;      // in frames, averaged
   std::vector<uint32_t> overlay_, hud_, panel_overlay_, picture_;
 };
+
+std::unique_ptr<NativeView> make_amiga_view(Computer& machine);
+std::unique_ptr<NativeView> make_pc_view(Computer& machine);

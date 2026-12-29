@@ -3,6 +3,7 @@
 
 // Build against either port. Compare a native transform with the guest's
 // scratch buffer before the next object overwrites it. See docs/rendering.md.
+#include "amiga/machine.hpp"
 #include "disk_store.hpp"
 #include "slots.hpp"
 
@@ -152,11 +153,11 @@ int main(int argc, char** argv) {
     return 2;
   }
   DiskStore store;
-  std::vector<std::vector<uint8_t>> disks;
+  media::Game game;
   std::string error;
-  if (!store.open({argv[1]}, "", false, disks, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
+  if (!store.open({argv[1]}, DiskStore::Which::Amiga, "", false, game, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
   auto machine = std::make_unique<amiga::Machine>(amiga::Machine::Config{});
-  if (!machine->boot(std::move(disks))) return 1;
+  if (!machine->boot({std::move(game.disk)})) return 1;
   error = read_state(argv[2], *machine, store.checksum());
   if (!error.empty()) {
     fprintf(stderr, "%s\n", error.c_str());
