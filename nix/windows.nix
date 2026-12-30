@@ -126,8 +126,8 @@ let
     Start with --vr for OpenXR head-mounted displays (WGL).
 
     Changes to the disk and savestates are kept in
-    %LOCALAPPDATA%\\f29rx. Settings are kept in
-    %APPDATA%\\f29rx.
+    %APPDATA%\\f29rx\\state. Settings are kept in
+    %APPDATA%\\f29rx\\config.
 
     Licence: GPL-3.0-or-later (COPYING.txt).
     Source: https://github.com/f29rx/f29rx

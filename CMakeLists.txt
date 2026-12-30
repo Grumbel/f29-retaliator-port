@@ -121,7 +121,7 @@ add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp s
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29rx src/main.cpp src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp src/vr.cpp)
+add_executable(f29rx src/main.cpp src/user_dirs.c src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp src/vr.cpp)
 target_include_directories(f29rx PRIVATE ${SDL3_INCLUDE_DIRS})
 target_compile_options(f29rx PRIVATE -Wall -Wextra)
 target_compile_definitions(f29rx PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")
@@ -174,10 +174,11 @@ if(BUILD_TESTING)
     COMMAND ${CMAKE_COMMAND} -DCMD=$<TARGET_FILE:f29rx> -DEXPECTED=${PROJECT_VERSION_FULL}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_version.cmake)
 
-  add_executable(did_trace tools/did_trace.cpp)
-  target_link_libraries(did_trace PRIVATE media)
-  add_executable(did_render tools/did_render.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp)
-  target_link_libraries(did_render PRIVATE media did)
+  add_executable(did_trace tools/did_trace.cpp src/user_dirs.c)
+  target_include_directories(did_trace PRIVATE ${SDL3_INCLUDE_DIRS})
+  target_link_libraries(did_trace PRIVATE media ${SDL3_LIBRARIES})
+  add_executable(did_render tools/did_render.cpp src/user_dirs.c src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp)
+  target_link_libraries(did_render PRIVATE media did ${SDL3_LIBRARIES})
 
   # 68000 conformance: build/cpu_sst <suite>/v1/*.json.bin
   add_executable(cpu_sst tests/cpu_sst.cpp)

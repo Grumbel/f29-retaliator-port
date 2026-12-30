@@ -33,7 +33,7 @@ inline std::string place(const std::filesystem::path& path, const char* missing)
 
 // Before the game is looked for, so that it is there as well if that fails.
 inline void print_program(const Options& opt, const char* version) {
-  const std::filesystem::path state = DiskStore::state_dir(opt.save_dir);  // may say that it moves files
+  const std::filesystem::path state = user_path(USER_STATE);
   const int sdl = SDL_GetVersion();
   printf("f29rx %s\n", version);
   line("System:", std::string(SDL_GetPlatform()) + ", SDL " + std::to_string(SDL_VERSIONNUM_MAJOR(sdl)) + "." +

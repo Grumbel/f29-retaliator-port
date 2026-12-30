@@ -148,6 +148,7 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
+  user_dirs_init("f29rx");
   if (argc != 3) {
     fprintf(stderr, "Usage: %s DISKS IN_GAME.state > trace.txt\n", argv[0]);
     return 2;
@@ -155,7 +156,7 @@ int main(int argc, char** argv) {
   DiskStore store;
   media::Game game;
   std::string error;
-  if (!store.open({argv[1]}, DiskStore::Which::Amiga, "", false, game, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
+  if (!store.open({argv[1]}, DiskStore::Which::Amiga, false, game, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
   auto machine = std::make_unique<amiga::Machine>(amiga::Machine::Config{});
   if (!machine->boot({std::move(game.disk)})) return 1;
   error = read_state(argv[2], *machine, store.checksum());

@@ -97,7 +97,7 @@ cat > "$tmp/monitor.txt" <<EOF
 45 ram $tmp/monitor.ram
 46 quit
 EOF
-timeout 120 "$f29" --fast --no-save --size 1024x600 --script "$tmp/monitor.txt" "$disk" > "$tmp/monitor.log" 2>&1 & pids+=($!)
+timeout 120 "$f29" --fast --no-save --geometry 1024x600 --script "$tmp/monitor.txt" "$disk" > "$tmp/monitor.log" 2>&1 & pids+=($!)
 
 # The head is pressed down in a turn, on a monitor and, if wanted, in VR.
 for motion in 0 2; do
@@ -113,7 +113,7 @@ for motion in 0 2; do
 46 quit
 EOF
   sed "s/pull$motion/vr_pull$motion/" "$tmp/pull$motion.txt" > "$tmp/vr_pull$motion.txt"
-  timeout 120 "$f29" --fast --no-save --size 1024x600 --script "$tmp/pull$motion.txt" "$disk" > "$tmp/pull$motion.log" 2>&1 & pids+=($!)
+  timeout 120 "$f29" --fast --no-save --geometry 1024x600 --script "$tmp/pull$motion.txt" "$disk" > "$tmp/pull$motion.log" 2>&1 & pids+=($!)
   timeout 120 env F29_VR_SIM="0,0,0,90,640,64" "$f29" --vr --fast --no-save --script "$tmp/vr_pull$motion.txt" "$disk" > "$tmp/vr_pull$motion.log" 2>&1 & pids+=($!)
 done
 
@@ -126,7 +126,7 @@ cat > "$tmp/wide.txt" <<EOF
 20 view $tmp/wide_120.ppm
 21 quit
 EOF
-timeout 120 "$f29" --fast --no-save --size 1400x600 --script "$tmp/wide.txt" "$disk" > "$tmp/wide.log" 2>&1 & pids+=($!)
+timeout 120 "$f29" --fast --no-save --geometry 1400x600 --script "$tmp/wide.txt" "$disk" > "$tmp/wide.log" 2>&1 & pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || { tail -n 3 "$tmp"/*.log >&2; exit 1; }; done
 
 # VR rendering must not affect guest RAM at all.

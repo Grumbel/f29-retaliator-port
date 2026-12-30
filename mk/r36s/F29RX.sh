@@ -26,9 +26,9 @@ cd "$GAMEDIR" || exit 1
 # f29rx uses an ADF image or a ZIP file in this folder.
 
 mkdir -p "$GAMEDIR/conf"
-export XDG_CONFIG_HOME="$GAMEDIR/conf"
-export XDG_DATA_HOME="$GAMEDIR/conf"
-export XDG_STATE_HOME="$GAMEDIR/conf"
+export XDG_CONFIG_HOME="$GAMEDIR/conf/config"
+export XDG_DATA_HOME="$GAMEDIR/conf/data"
+export XDG_STATE_HOME="$GAMEDIR/conf/state"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-alsa}"
@@ -44,5 +44,5 @@ fi
 $GPTOKEYB "f29rx" &
 pm_platform_helper "$GAMEDIR/f29rx"
 export LD_LIBRARY_PATH="$GAMEDIR/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-./f29rx --fullscreen --save-dir "$GAMEDIR/conf"
+./f29rx --fullscreen
 pm_finish

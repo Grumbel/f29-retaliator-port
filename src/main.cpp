@@ -43,15 +43,19 @@ void usage(FILE* out) {
           "                       game run faster (default: 1, or as set in the menu)\n"
           "  --disk-speed N       N times the speed of the disk drive (1-100, default 1)\n"
           "  --scale N            window size, about N x 341x200 (default 3)\n"
-          "  --size WxH           window size in pixels\n"
-          "  --fullscreen         start in full screen (toggle: F11 or Alt+Return)\n"
+          "  -g, --geometry WxH   window size in pixels\n"
+          "  -f, --fullscreen     start in full screen (toggle: F11 or Alt+Return)\n"
           "  --vr                 head-mounted display via OpenXR (or F29_VR_SIM)\n"
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"
-          "  --save-dir DIR       where the pilots' log and savestates are kept\n"
+          "  --config-dir DIR     where settings are kept (default: $XDG_CONFIG_HOME/f29rx)\n"
+          "  --state-dir DIR      where the pilots' log and savestates are kept\n"
           "                       (default: $XDG_STATE_HOME/f29rx)\n"
+          "  --user-data-dir DIR  where your own sounds are (default: $XDG_DATA_HOME/f29rx)\n"
+          "  --show-paths         print these directories and exit\n"
           "  --no-save            do not keep the pilots' log\n"
-          "  --version            print the version and exit\n"
+          "  -h, --help           print this and exit\n"
+          "  -v, --version        print the version and exit\n"
           "\n"
           "Testing:\n"
           "  --headless           no window and no sound, as fast as possible\n"
@@ -81,19 +85,19 @@ bool parse_args(int argc, char** argv, Options& opt) {
       return int(n);
     };
     if (a == "-h" || a == "--help") { usage(stdout); std::exit(0); }
-    else if (a == "--version") { puts("f29rx " F29_VERSION); std::exit(0); }
+    else if (a == "-v" || a == "--version") { puts("f29rx " F29_VERSION); std::exit(0); }
     else if (a == "--amiga") opt.which = DiskStore::Which::Amiga;
     else if (a == "--dos") opt.which = DiskStore::Which::Pc;
     else if (a == "--ntsc") opt.machine.video = amiga::Video::NTSC;
     else if (a == "--cpu-speed") opt.cpu_speed = std::min(number(), Computer::MAX_CPU_SPEED);
     else if (a == "--disk-speed") opt.machine.disk_speed = number();
     else if (a == "--scale") opt.scale = std::min(number(), 16);
-    else if (a == "--size") {
+    else if (a == "-g" || a == "--geometry") {
       const std::string v = value();
       if (std::sscanf(v.c_str(), "%dx%d", &opt.width, &opt.height) != 2 || std::min(opt.width, opt.height) < 16 ||
           std::max(opt.width, opt.height) > 8192) { fprintf(stderr, "f29rx: bad size: %s\n", v.c_str()); return false; }
     }
-    else if (a == "--fullscreen") opt.fullscreen = true;
+    else if (a == "-f" || a == "--fullscreen") opt.fullscreen = true;
     else if (a == "--vr") opt.vr = true;
     else if (a == "--vr-cockpit") {
       const std::string v = value();
@@ -102,7 +106,10 @@ bool parse_args(int argc, char** argv, Options& opt) {
       else { fprintf(stderr, "f29rx: --vr-cockpit expects 3d or hybrid, got %s\n", v.c_str()); return false; }
     }
     else if (a == "--vr-mono") opt.vr_mono = true;
-    else if (a == "--save-dir") opt.save_dir = value();
+    else if (a == "--config-dir" || a == "--state-dir" || a == "--user-data-dir") {
+      const std::string dir = value();
+      user_dirs_option(a.c_str(), dir.c_str());
+    } else if (a == "--show-paths") opt.show_paths = true;
     else if (a == "--no-save") opt.save = false;
     else if (a == "--headless") opt.headless = true;
     else if (a == "--fast") opt.fast = true;
@@ -134,16 +141,21 @@ int fail(const Options& opt, const std::string& message) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  user_dirs_init("f29rx");
   Options opt;
   if (!parse_args(argc, argv, opt)) {
     usage(stderr);
     return 2;
   }
+  if (opt.show_paths) {
+    user_dirs_show(stdout);
+    return 0;
+  }
   startup_report::print_program(opt, F29_VERSION);
   DiskStore store;
   media::Game game;
   std::string error;
-  if (!store.open(opt.disks, opt.which, opt.save_dir, opt.save, game, error)) return fail(opt, error);
+  if (!store.open(opt.disks, opt.which, opt.save, game, error)) return fail(opt, error);
   startup_report::print_game(opt, game, store);
   std::unique_ptr<Computer> machine;
   if (game.platform == Platform::Pc) {

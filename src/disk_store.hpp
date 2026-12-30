@@ -84,39 +84,6 @@ inline StateFiles find_state_files(const std::filesystem::path& root) {
   return out;
 }
 
-// Earlier the pilots' logs and the savestates were in the directory for data,
-// `from`. Moves them to `to`, but replaces nothing there.
-inline void move_saved_files(const std::filesystem::path& from, const std::filesystem::path& to) {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  if (from.empty() || to.empty() || from == to || !fs::is_directory(from, ec)) return;
-  std::vector<fs::path> names;
-  for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
-    const std::string name = it->path().filename().string();
-    if (name == "savestates" || name == "states" || (name.starts_with("disk1-") && name.ends_with(".adf")) ||
-        (name.starts_with("dos-") && name.ends_with(".log")))
-      names.push_back(it->path().filename());
-  }
-  for (const fs::path& name : names) {
-    const fs::path source = from / name, target = to / name;
-    if (fs::exists(target, ec)) continue;
-    fs::create_directories(to, ec);
-    fs::rename(source, target, ec);
-    if (ec) {  // perhaps another file system; the original goes only when the copy is complete
-      fs::path copy = target;
-      copy += ".tmp";
-      std::error_code ignored;
-      fs::remove_all(copy, ignored);
-      fs::copy(source, copy, fs::copy_options::recursive, ec);
-      if (!ec) fs::rename(copy, target, ec);
-      if (!ec) fs::remove_all(source, ignored);
-      else fs::remove_all(copy, ignored);
-    }
-    if (ec) fprintf(stderr, "f29rx: cannot move %s to %s: %s\n", source.string().c_str(), to.string().c_str(), ec.message().c_str());
-    else printf("f29rx: moved %s to %s\n", source.string().c_str(), to.string().c_str());
-  }
-}
-
 class DiskStore {
 public:
   static constexpr size_t DISKS = 1;  // of the Amiga version
@@ -134,7 +101,7 @@ public:
   enum class Which { Any, Amiga, Pc };
 
   // False with the reason, for the user to read, in `error`.
-  bool open(const std::vector<std::string>& paths, Which which, const std::string& save_dir, bool save,
+  bool open(const std::vector<std::string>& paths, Which which, bool save,
             media::Game& game, std::string& error) {
     std::vector<media::Game> found;
     for (const std::string& path : paths)
@@ -159,9 +126,9 @@ public:
     }
     game = *pick;
     checksum_ = checksum_of(game);
-    sounds_ = data_dir(save_dir);
+    sounds_ = user_path(USER_DATA);
     if (!sounds_.empty()) sounds_ /= "sounds";
-    const std::filesystem::path dir = state_dir(save_dir);
+    const std::filesystem::path dir = user_path(USER_STATE);
     if (dir.empty()) return true;
     root_ = dir;
     if (!save) return true;
@@ -191,19 +158,6 @@ public:
     if (path_.empty() || seen_ == saved_ || (!now && ++idle_ < 50)) return;
     saved_ = seen_;
     write(path_, machine.saved_data());
-  }
-
-  // Where the pilots' log and the savestates go: `save_dir`, or the usual place if
-  // that is empty. Those from the earlier place are moved there.
-  static std::filesystem::path state_dir(const std::string& save_dir) {
-    if (!save_dir.empty()) return save_dir;
-    const std::filesystem::path dir = user_dir("XDG_STATE_HOME", ".local/state");
-    move_saved_files(data_dir({}), dir);
-    return dir;
-  }
-  // The same for what the user adds.
-  static std::filesystem::path data_dir(const std::string& save_dir) {
-    return save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
   }
 
   uint32_t checksum() const { return checksum_; }

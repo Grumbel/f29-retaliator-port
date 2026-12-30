@@ -34,7 +34,7 @@ pids=()
   cmp "$out"/{flight,again}/turn.ram
   cmp "$out"/{flight,again}/turn.ppm ) & pids+=($!)
 rm -rf "$out/log/saved"
-( { echo "0 load ../flight/menu.state"; echo "5 key Escape"; echo "105 key Y"; echo "1000 quit"; } | play log --save-dir "$out/log/saved"
+( { echo "0 load ../flight/menu.state"; echo "5 key Escape"; echo "105 key Y"; echo "1000 quit"; } | play log --state-dir "$out/log/saved"
   [ -s "$(ls "$out"/log/saved/dos-*.log 2>/dev/null)" ] || fail "the pilots' log was not saved" ) & pids+=($!)
 theatre() (
   { echo "0 load ../flight/menu.state"; echo "1 key 2"; echo "+200 key $1"; echo "+300 key 6"; echo "+500 key Space"

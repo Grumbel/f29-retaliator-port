@@ -114,7 +114,7 @@
       document.getElementById('picker').hidden = true;
       document.getElementById('help').style.display = 'none';
       statusElement.textContent = '';
-      Module.callMain(['--save-dir', '/data', path]);
+      Module.callMain([path]);
       document.getElementById('canvas').focus();
     }
 

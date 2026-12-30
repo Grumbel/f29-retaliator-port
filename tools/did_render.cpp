@@ -281,6 +281,7 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
+  user_dirs_init("f29rx");
   std::vector<std::string> states;
   std::string disk, dump, picture;
   int frames = 500, fuzz = 0, scale = 4, distance = 1;
@@ -308,7 +309,7 @@ int main(int argc, char** argv) {
   DiskStore store;
   media::Game game;
   std::string error;
-  if (!store.open({disk}, DiskStore::Which::Amiga, "", false, game, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
+  if (!store.open({disk}, DiskStore::Which::Amiga, false, game, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
   int result = 0;
   for (const std::string& state : states) {
     auto machine = std::make_unique<amiga::Machine>(amiga::Machine::Config{});

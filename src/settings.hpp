@@ -4,6 +4,8 @@
 // What the menu can change, and the file it is kept in ("key=value" lines).
 #pragma once
 
+#include "user_dirs.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -70,37 +72,14 @@ struct Settings {
   }
 };
 
-// The directory for `base`/f29rx. Up to 0.1.0-dev.20 it was called
-// f29-retaliator; that one is renamed, or used as it is if that fails.
-inline std::filesystem::path app_dir(const std::filesystem::path& base) {
-  const std::filesystem::path dir = base / "f29rx", old = base / "f29-retaliator";
-  std::error_code ec;
-  if (std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(old, ec)) return dir;
-  std::filesystem::rename(old, dir, ec);
-  return ec ? old : dir;
-}
-
-// $XDG_<name>_HOME/f29rx, or below the home directory; empty if unknown.
-// On Windows XDG_CONFIG_HOME is %APPDATA%, the others are %LOCALAPPDATA%.
-inline std::filesystem::path user_dir(const char* variable, const char* fallback) {
-  if (const char* xdg = std::getenv(variable); xdg && *xdg)
-    return app_dir(xdg);
-#ifdef _WIN32
-  (void)fallback;
-  const bool config = std::string(variable) == "XDG_CONFIG_HOME";
-  const char* win = std::getenv(config ? "APPDATA" : "LOCALAPPDATA");
-  if (!win || !*win) win = std::getenv("APPDATA");
-  if (!win || !*win) win = std::getenv("USERPROFILE");
-  if (win && *win) return app_dir(win);
-#else
-  if (const char* home = std::getenv("HOME"); home && *home)
-    return app_dir(std::filesystem::path(home) / fallback);
-#endif
-  return {};
+// One of the user's directories; empty if there is none.
+inline std::filesystem::path user_path(UserDir kind) {
+  const char* dir = user_dir(kind);
+  return dir ? std::filesystem::path(reinterpret_cast<const char8_t*>(dir)) : std::filesystem::path();
 }
 
 // Empty if there is no place for it.
 inline std::filesystem::path settings_file() {
-  const std::filesystem::path dir = user_dir("XDG_CONFIG_HOME", ".config");
+  const std::filesystem::path dir = user_path(USER_CONFIG);
   return dir.empty() ? dir : dir / "settings.conf";
 }

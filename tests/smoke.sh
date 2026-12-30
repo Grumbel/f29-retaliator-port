@@ -35,7 +35,7 @@ cmp "$out"/{theatre1,again}/turn.ram
 cmp "$out"/{theatre1,again}/turn.ppm
 # Falls out of the sky at full throttle, then keeps the log.
 ( { echo "0 load ../theatre1/on.state"; echo "3500 shot crash.ppm"; echo "+1 key Space"; echo "+500 shot ask.ppm"
-    echo "+1 key Return"; echo "+600 quit"; } | play log --save-dir "$out/log" )
+    echo "+1 key Return"; echo "+600 quit"; } | play log --state-dir "$out/log" )
 [ -n "$(ls "$out"/log/*.adf 2>/dev/null)" ] || fail "the pilot's log was not saved"
 # The same picture with native 3D scenes, which must not change the game.
 ( { echo "0 load ../theatre1/on.state"; echo "0 set native 1"; echo "1 joy dr"; echo "61 joy -"

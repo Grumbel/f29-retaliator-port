@@ -32,7 +32,8 @@ struct Options {
   pc::Machine::Config pc;
   DiskStore::Which which = DiskStore::Which::Any;
   std::vector<std::string> disks;
-  std::string script, wav, save_dir;
+  std::string script, wav;
+  bool show_paths = false;
   int scale = 3, cpu_speed = 0;
   bool fullscreen = false, headless = false, fast = false, save = true;
   bool vr = false, vr_3d_cockpit = true, vr_mono = false;
