@@ -29,7 +29,7 @@ constexpr const char* NAMES[Effects::COUNT] = {
 
 // How loud, next to each other. Explosions are already quieter in the distance.
 constexpr float LEVEL[Effects::COUNT] = {
-  0, .10f, .22f, .16f, .20f, .10f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .22f, .16f, .14f, .14f, .20f, .42f,
+  0, .08f, .22f, .16f, .20f, .10f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .22f, .16f, .14f, .14f, .20f, .42f,
   .35f, .50f, .22f, .22f, .22f, .22f, .35f, .30f, .75f, .85f, .25f, .24f};
 constexpr float JET_LEVEL = .26f;
 

@@ -172,7 +172,7 @@ private:
     return loop(LONG, [&](float t) {
       const float gust = std::sin(TAU * t / LONG) + .6f * std::sin(TAU * 3 * t / LONG + 1);
       const float x = noise_();
-      return (1 + .3f * gust) * (a.band(x, 420 + 90 * gust, 1.1f) + .5f * b.band(x, 1100 + 250 * gust, 2));
+      return (1 + .06f * gust) * (a.band(x, 420 + 20 * gust, .7f) + .5f * b.band(x, 1100 + 50 * gust, .9f));
     }, [](float) { return 0.f; });
   }
 
