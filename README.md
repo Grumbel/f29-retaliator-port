@@ -32,10 +32,11 @@ window says so. If both versions are found, `--amiga` and `--dos` choose one.
 all options.
 
 The pilot's log that the game saves and the savestates go to
-`$XDG_DATA_HOME/f29rx` (`~/.local/share/f29rx`), settings to
+`$XDG_STATE_HOME/f29rx` (`~/.local/state/f29rx`), settings to
 `$XDG_CONFIG_HOME/f29rx`; the original image is not modified. The menu
 lists only the savestates of the version that is running. Directories from
-before the rename, called `f29-retaliator`, are renamed at the first start.
+before the rename, called `f29-retaliator`, are renamed at the first start, and logs and savestates in `$XDG_DATA_HOME/f29rx`,
+where they were earlier, are moved.
 At the start, f29rx prints its version, the game it has found and all these paths.
 
 `f29rx --vr DISK` plays in an OpenXR headset, see [docs/vr.md](docs/vr.md).

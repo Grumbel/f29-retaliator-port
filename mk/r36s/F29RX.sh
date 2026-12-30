@@ -28,6 +28,7 @@ cd "$GAMEDIR" || exit 1
 mkdir -p "$GAMEDIR/conf"
 export XDG_CONFIG_HOME="$GAMEDIR/conf"
 export XDG_DATA_HOME="$GAMEDIR/conf"
+export XDG_STATE_HOME="$GAMEDIR/conf"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-alsa}"

@@ -81,7 +81,7 @@ inline std::filesystem::path app_dir(const std::filesystem::path& base) {
 }
 
 // $XDG_<name>_HOME/f29rx, or below the home directory; empty if unknown.
-// On Windows the two XDG names map to %APPDATA% and %LOCALAPPDATA%.
+// On Windows XDG_CONFIG_HOME is %APPDATA%, the others are %LOCALAPPDATA%.
 inline std::filesystem::path user_dir(const char* variable, const char* fallback) {
   if (const char* xdg = std::getenv(variable); xdg && *xdg)
     return app_dir(xdg);

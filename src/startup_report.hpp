@@ -33,6 +33,7 @@ inline std::string place(const std::filesystem::path& path, const char* missing)
 
 // Before the game is looked for, so that it is there as well if that fails.
 inline void print_program(const Options& opt, const char* version) {
+  const std::filesystem::path state = DiskStore::state_dir(opt.save_dir);  // may say that it moves files
   const int sdl = SDL_GetVersion();
   printf("f29rx %s\n", version);
   line("System:", std::string(SDL_GetPlatform()) + ", SDL " + std::to_string(SDL_VERSIONNUM_MAJOR(sdl)) + "." +
@@ -54,8 +55,7 @@ inline void print_program(const Options& opt, const char* version) {
     const std::filesystem::path settings = settings_file();
     line("Settings:", settings.empty() ? "not kept, there is no home directory" : place(settings, "not there yet, using defaults"));
   }
-  const std::filesystem::path data = DiskStore::data_dir(opt.save_dir);
-  line("Data:", data.empty() ? "not kept, there is no home directory" : place(data, "not there yet"));
+  line("Saves:", state.empty() ? "not kept, there is no home directory" : place(state, "not there yet"));
   fflush(stdout);
 }
 

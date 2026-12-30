@@ -84,6 +84,39 @@ inline StateFiles find_state_files(const std::filesystem::path& root) {
   return out;
 }
 
+// Earlier the pilots' logs and the savestates were in the directory for data,
+// `from`. Moves them to `to`, but replaces nothing there.
+inline void move_saved_files(const std::filesystem::path& from, const std::filesystem::path& to) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  if (from.empty() || to.empty() || from == to || !fs::is_directory(from, ec)) return;
+  std::vector<fs::path> names;
+  for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (name == "savestates" || name == "states" || (name.starts_with("disk1-") && name.ends_with(".adf")) ||
+        (name.starts_with("dos-") && name.ends_with(".log")))
+      names.push_back(it->path().filename());
+  }
+  for (const fs::path& name : names) {
+    const fs::path source = from / name, target = to / name;
+    if (fs::exists(target, ec)) continue;
+    fs::create_directories(to, ec);
+    fs::rename(source, target, ec);
+    if (ec) {  // perhaps another file system; the original goes only when the copy is complete
+      fs::path copy = target;
+      copy += ".tmp";
+      std::error_code ignored;
+      fs::remove_all(copy, ignored);
+      fs::copy(source, copy, fs::copy_options::recursive, ec);
+      if (!ec) fs::rename(copy, target, ec);
+      if (!ec) fs::remove_all(source, ignored);
+      else fs::remove_all(copy, ignored);
+    }
+    if (ec) fprintf(stderr, "f29rx: cannot move %s to %s: %s\n", source.string().c_str(), to.string().c_str(), ec.message().c_str());
+    else printf("f29rx: moved %s to %s\n", source.string().c_str(), to.string().c_str());
+  }
+}
+
 class DiskStore {
 public:
   static constexpr size_t DISKS = 1;  // of the Amiga version
@@ -126,7 +159,9 @@ public:
     }
     game = *pick;
     checksum_ = checksum_of(game);
-    const std::filesystem::path dir = data_dir(save_dir);
+    sounds_ = data_dir(save_dir);
+    if (!sounds_.empty()) sounds_ /= "sounds";
+    const std::filesystem::path dir = state_dir(save_dir);
     if (dir.empty()) return true;
     root_ = dir;
     if (!save) return true;
@@ -158,7 +193,15 @@ public:
     write(path_, machine.saved_data());
   }
 
-  // Where all that is kept goes: `save_dir`, or the usual place if that is empty.
+  // Where the pilots' log and the savestates go: `save_dir`, or the usual place if
+  // that is empty. Those from the earlier place are moved there.
+  static std::filesystem::path state_dir(const std::string& save_dir) {
+    if (!save_dir.empty()) return save_dir;
+    const std::filesystem::path dir = user_dir("XDG_STATE_HOME", ".local/state");
+    move_saved_files(data_dir({}), dir);
+    return dir;
+  }
+  // The same for what the user adds.
   static std::filesystem::path data_dir(const std::string& save_dir) {
     return save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
   }
@@ -169,7 +212,7 @@ public:
   // Empty when there is nowhere to put them.
   std::filesystem::path states_dir() const { return root_.empty() ? root_ : root_ / "savestates"; }
   // Sound effects of the user, for the DOS version. Empty when there is no such place.
-  std::filesystem::path sounds_dir() const { return root_.empty() ? root_ : root_ / "sounds"; }
+  std::filesystem::path sounds_dir() const { return sounds_; }
   std::vector<std::filesystem::path> state_files() const { return find_state_files(root_).existing; }
   std::filesystem::path new_state_path() const { return find_state_files(root_).next; }
 
@@ -213,7 +256,7 @@ private:
     if (!out || ec) fprintf(stderr, "f29rx: cannot save %s\n", path.string().c_str());
   }
 
-  std::filesystem::path path_, root_;
+  std::filesystem::path path_, root_, sounds_;
   uint32_t checksum_ = 0;  // of the original
   uint64_t seen_ = 0, saved_ = 0;
   int idle_ = 0;

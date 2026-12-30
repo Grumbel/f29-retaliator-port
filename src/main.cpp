@@ -49,7 +49,7 @@ void usage(FILE* out) {
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"
           "  --save-dir DIR       where the pilots' log and savestates are kept\n"
-          "                       (default: $XDG_DATA_HOME/f29rx)\n"
+          "                       (default: $XDG_STATE_HOME/f29rx)\n"
           "  --no-save            do not keep the pilots' log\n"
           "  --version            print the version and exit\n"
           "\n"
