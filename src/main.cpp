@@ -45,6 +45,7 @@ void usage(FILE* out) {
           "  --scale N            window size, about N x 341x200 (default 3)\n"
           "  -g, --geometry WxH   window size in pixels\n"
           "  -f, --fullscreen     start in full screen (toggle: Alt+Return, Amiga also F11)\n"
+          "  --original           start with the original 3D scenes (Alt+G switches)\n"
           "  --vr                 head-mounted display via OpenXR (or F29_VR_SIM)\n"
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"
@@ -98,6 +99,7 @@ bool parse_args(int argc, char** argv, Options& opt) {
           std::max(opt.width, opt.height) > 8192) { fprintf(stderr, "f29rx: bad size: %s\n", v.c_str()); return false; }
     }
     else if (a == "-f" || a == "--fullscreen") opt.fullscreen = true;
+    else if (a == "--original") opt.original = true;
     else if (a == "--vr") opt.vr = true;
     else if (a == "--vr-cockpit") {
       const std::string v = value();

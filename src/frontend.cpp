@@ -208,6 +208,7 @@ bool Frontend::init() {
     if (!settings_path_.empty()) settings_.load(settings_path_);
   }
   if (opt_.cpu_speed) settings_.cpu_speed = opt_.cpu_speed;
+  if (opt_.original) settings_.native = 0;
   if (opt_.vr) {
     settings_.native = 1;
     if (const char* sim = std::getenv("F29_VR_SIM")) vr::parse_sim(sim, vr_opt_);

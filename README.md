@@ -101,9 +101,11 @@ The DOS version has the same keys, except those in brackets.
 | pause | P | |
 | eject | Escape twice; Q ends a mission on the runway | |
 
-"3D scenes" in the port's menu draws the view out of the cockpit and the outside
+The port draws the view out of the cockpit and the outside
 views at the resolution of the window, with OpenGL 3.3 (without it, at 4 times the
-original resolution). HUD and menus stay as they are. Then there are more choices:
+original resolution). HUD and menus stay as they are.
+"3D scenes: original" in the menu, Alt+G and `--original` bring the original's back.
+These are the choices with the new ones:
 
 - "Motion": smooth moves everything between the game's steps, of which there are
   only about 7 to 17 per second. The view is up to one step
@@ -113,7 +115,7 @@ original resolution). HUD and menus stay as they are. Then there are more choice
   up to 8 times as far as in the original. This changes only the picture.
 - "Ground specks": dots on the ground that show how fast the plane flies. They get
   fewer with height, are white on water, and are gone at 7000 feet.
-- "Cockpit" (with OpenGL): 3D replaces the painted cockpit with the one made for VR
+- "Cockpit" (with OpenGL): 3D, the default, replaces the painted cockpit with the one made for VR
   (see [docs/vr.md](docs/vr.md)), with working displays, stick and levers. Hold the
   right mouse button, or the left trigger and use the right stick, to look around;
   let go to look ahead again. F2, F3 and F4 still show the original pictures.

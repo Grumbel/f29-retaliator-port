@@ -14,11 +14,11 @@
 
 struct Settings {
   int cpu_speed = 1;
-  int native = 0;    // 3D scenes: 0 = original, 1 = drawn at the resolution of the window
+  int native = 1;    // 3D scenes: 0 = original, 1 = drawn at the resolution of the window
   int smooth = 1;    // these move between the steps of the game
   int distance = 4;  // how far one can see in them, multiple of the original
   int specks = 1;    // on the ground in them, to see how fast one flies
-  int cockpit = 0;   // with these, on a monitor: 0 = original picture, 1 = 3D cockpit
+  int cockpit = 1;   // with these, on a monitor: 0 = original picture, 1 = 3D cockpit
   int fov = 90;      // of the 3D cockpit on a monitor: degrees across a 16:9 window
   int motion = 1;    // of the head in it: 0 = none, 1 = normal, 2 = strong
   int vr_motion = 0;  // the same for VR, where it can make sick
