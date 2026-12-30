@@ -39,6 +39,7 @@
             f29rx-wasm = wasm.f29rxWasm;
           };
         };
+        launcher = import ./nix/launcher.nix { inherit pkgs; game = "f29rx"; };
         f29rx = pkgs.stdenv.mkDerivation {
           pname = "f29rx";
           inherit version;
@@ -48,6 +49,7 @@
           buildInputs = [ pkgs.sdl3 pkgs.zlib pkgs.openxr-loader ];
           cmakeFlags = [ "-DPROJECT_VERSION_FULL=${version}" ];
           doCheck = true;
+          postInstall = launcher.install;
           # --vr with SteamVR: its runtime loads these by name and does not
           # know the store (src/vr.cpp loads them first).
           postFixup = ''

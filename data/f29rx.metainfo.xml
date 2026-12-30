@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>f29rx</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>f29rx</name>
+  <summary>Fly the F-29 Retaliator</summary>
+  <developer id="org.grumbel">
+    <name>Ingo Ruhnke</name>
+  </developer>
+  <description>
+    <p>Runs the Amiga and DOS versions of F-29 Retaliator with high resolution, smooth motion, a 3D cockpit and virtual reality.</p>
+    <p>The game is not included.</p>
+  </description>
+  <launchable type="desktop-id">f29rx.desktop</launchable>
+  <url type="homepage">https://f29rx.github.io/</url>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-realistic">mild</content_attribute>
+  </content_rating>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>gamepad</control>
+  </supports>
+</component>

@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=f29rx
+GenericName=Flight Simulator
+Comment=Fly the F-29 Retaliator
+Exec=f29rx
+Icon=f29rx
+Terminal=false
+Categories=Game;Simulation;
+Keywords=f29;retaliator;flight;jet;
+StartupWMClass=f29rx
+SingleMainWindow=true

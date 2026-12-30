@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com> -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+<clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="48"/></clipPath>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a1f"/><stop offset=".6" stop-color="#ff9a2e"/><stop offset="1" stop-color="#ffd05a"/></linearGradient>
+</defs>
+<g clip-path="url(#tile)">
+<rect width="256" height="256" fill="url(#sky)"/>
+<circle cx="128" cy="128" r="86" fill="#ffe9a8"/>
+<path d="M128 22C118 40 114 66 112 92L108 146 34 98 26 104V118L104 190 98 202 74 224V236L118 222 128 230Z" fill="#26303f"/>
+<path d="M128 22C122 40 119 66 118 92L116 210 128 218Z" fill="#46566e"/>
+<g transform="matrix(-1 0 0 1 256 0)">
+<path d="M128 22C118 40 114 66 112 92L108 146 34 98 26 104V118L104 190 98 202 74 224V236L118 222 128 230Z" fill="#26303f"/>
+<path d="M128 22C122 40 119 66 118 92L116 210 128 218Z" fill="#46566e"/>
+</g>
+<path d="M128 56C120 66 118 84 120 98H136C138 84 136 66 128 56Z" fill="#6fd6ff"/>
+<path d="M114 224 121 226 118 250ZM142 224 135 226 138 250Z" fill="#e3281c"/>
+</g>
+</svg>

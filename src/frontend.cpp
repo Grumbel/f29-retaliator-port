@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "frontend.hpp"
+#include "app_icon.h"
 #include "pilot_card.hpp"
 #include "startup_report.h"
 
@@ -256,7 +257,10 @@ bool Frontend::open_window() {
   const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (opt_.fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
   GlView::set_attributes();
   win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags | SDL_WINDOW_OPENGL);
-  if (win_ && (gl_ = GlView::create(win_))) return true;
+  if (win_ && (gl_ = GlView::create(win_))) {
+    app_icon_set(win_);
+    return true;
+  }
   if (opt_.vr) return false;
 #ifdef F29_GLES
   fprintf(stderr, "f29rx: no OpenGL ES 3.0, drawing without it\n");
@@ -266,6 +270,7 @@ bool Frontend::open_window() {
   if (win_) SDL_DestroyWindow(win_);
   win_ = SDL_CreateWindow(TITLE, window_w(), window_h(), flags);
   if (!win_) return sdl_error("SDL_CreateWindow");
+  app_icon_set(win_);
   ren_ = SDL_CreateRenderer(win_, nullptr);
   if (!ren_) return sdl_error("SDL_CreateRenderer");
   SDL_SetRenderLogicalPresentation(ren_, VIEW_W, view_h_, SDL_LOGICAL_PRESENTATION_LETTERBOX);

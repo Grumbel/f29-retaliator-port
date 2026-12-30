@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "error_window.hpp"
+#include "app_icon.h"
 
 #include "error_page.hpp"
 
@@ -48,6 +49,7 @@ void show_error_window(const std::string& message, int width, int height, bool f
     SDL_Quit();
     return;
   }
+  app_icon_set(win);
   SDL_InitSubSystem(SDL_INIT_GAMEPAD);  // works without
   ui::Canvas canvas;
   draw(ren, canvas, message);

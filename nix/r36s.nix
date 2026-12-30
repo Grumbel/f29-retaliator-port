@@ -230,6 +230,7 @@ let
       cp ${source}/LICENSES/GPL-3.0-or-later.txt $out/f29rx/LICENSE.txt
       cp ${source}/mk/r36s/F29RX.sh $out/F29RX.sh
       chmod +x $out/F29RX.sh
+      cp ${../data/icons/f29rx-256.png} $out/f29rx/cover.png
       substitute ${source}/mk/r36s/port.json $out/port.json --subst-var-by version ${version}
       cp ${source}/mk/r36s/README.md $out/README.md
     '';

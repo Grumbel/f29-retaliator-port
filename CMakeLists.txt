@@ -131,6 +131,9 @@ if(F29_GLES)
   message(STATUS "OpenGL ES 3.0")
 endif()
 if(WIN32)
+  enable_language(RC)
+  configure_file(mk/windows/f29rx.rc.in f29rx.rc @ONLY)
+  target_sources(f29rx PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/f29rx.rc)
   # A console program, so --help and the log can be read. The GCC runtime
   # linked in; SDL3.dll still has to sit beside the exe.
   target_compile_definitions(f29rx PRIVATE _WIN32_WINNT=0x0601) # Windows 7 and later
