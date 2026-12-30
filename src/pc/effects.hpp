@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// New sound effects in place of those the game plays on the PC speaker. The game
+// starts all of them through one routine of its sound driver, by number and on one
+// of two channels. That routine is watched and goes on as before, so that the game
+// itself does not notice; only the speaker is not heard. See docs/game.md.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace pc {
+
+class Effects {
+public:
+  // The numbers are the game's, except for the last.
+  static constexpr int WIND = 1, ENGINE_OUTSIDE = 2, ENGINE_INSIDE = 3, THREAT = 4, EJECT_ALARM = 27,
+                       AFTERBURNER = 31, COUNT = 32;
+  // Of the file with a replacement, without ".wav"; null for 0, which means silence.
+  static const char* name(int effect);
+  static bool loops(int effect);
+  // The new sound, -1 to 1. One that loops has no seam.
+  static std::vector<float> synthesize(int effect, int sample_rate);
+
+  explicit Effects(int sample_rate) : rate_(sample_rate) {}
+
+  void set_on(bool on);
+  bool on() const { return on_; }
+  // Something else than the built-in sound, at the sample rate of the machine.
+  void replace(int effect, std::vector<float> samples);
+  void forget();  // everything that is playing
+
+  // Linear address of the driver's routine. AL is the effect, DL the channel.
+  static uint32_t routine(uint16_t program) { return driver(program) + 0xC92; }
+  // Whether the driver is in memory. Other versions of the game may have another.
+  static bool found(const uint8_t* ram, uint16_t program);
+  // The routine is called, `delay` samples after the start of the next mix().
+  void start(int effect, size_t delay);
+  // Adds `frames` stereo samples. What goes on for longer is read from the state of
+  // the driver, so that it is there again after loading a savestate.
+  void mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& audio, size_t frames);
+
+private:
+  struct Voice { int effect = 0; size_t at = 0, delay = 0; float gain = 1; };
+  struct Loop {
+    int effect = 0;
+    double at = 0;
+    float gain = 0, rate = 1, to_gain = 0, to_rate = 1;
+  };
+
+  static uint32_t driver(uint16_t program) { return uint32_t(uint16_t(program + 0x5452)) << 4; }
+  void follow(const uint8_t* ram, uint16_t program, size_t frames);
+
+  int rate_;
+  bool on_ = false;
+  std::array<std::vector<float>, COUNT> sounds_;
+  std::vector<Voice> voices_;
+  std::array<Loop, 5> loops_ = {{{WIND}, {ENGINE_OUTSIDE}, {ENGINE_INSIDE}, {AFTERBURNER}, {EJECT_ALARM}}};
+  size_t quiet_ = 0;       // samples since the engine's channel fell silent
+  double next_beep_ = 0;   // of the threat warning, in samples
+  float volume_ = 0;       // follows the game's own switch
+  std::vector<float> sum_;
+};
+
+}  // namespace pc

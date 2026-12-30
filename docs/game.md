@@ -67,6 +67,30 @@ compared to accesses to the ports, or there is no sound.
 In flight it uses the speaker. After an effect that stays on with a count of 8, 149 kHz,
 which cannot be heard.
 
+All effects on the speaker go through the sound driver at segment $5C62 (called through
+the pointer at [fc14], AH is the function). $10 starts effect AL on channel DL, at
+$5C62:0C92; 0 ends it. $11 ends all, $12 asks which one is on, $14 switches the speaker
+([0E62]; for a pause and with Q), $15 sets the pitch of a channel, $16 the speed of the
+beep. The driver runs about 505 times per second. Its two channels are at [0E2A] (engine
+and explosions) and [0E43] (all others; it is heard if both play), 25 bytes each: +2
+number of the effect, +0D speed, +12 pitch. The effects are at [0E77], 24 bytes each:
+
+| | Effect | | Effect |
+|---|---|---|---|
+| 1 | wind, engine off or on a parachute | 18 | target locked |
+| 2, 3 | engine from outside, from inside | 19 | cannon |
+| 4 | threat: faster the better an enemy aims | 20 | chaff, flare |
+| 5 | autopilot is on | 21 | missile launched |
+| 6 to 13 | explosion, far to near | 22, 23 | head to head: the opponent scores |
+| 14 | stall | 24, 25 | head to head: you score |
+| 15 | switch | 26 | touchdown |
+| 16 | key | 27 | "EJECT" |
+| 17 | weapon selected | 28, 29, 30 | mission ends: crash, nuked, other |
+
+What 4, 6 to 12, 18 and 22 to 26 are is known from the code only.
+Q goes from effects without the engine, as the game starts, to none, to all.
+`src/pc/effects.*` watches $5C62:0C92 and plays the new effects of `src/pc/synth.cpp`.
+
 - Any answer to the question about the manual is accepted in the version tested.
 - Main menu: 1 enrol, 2 theatre, 3 plane, 4 armament, 5 pilots, 6 Zulu alert,
   7 mission control, 8 head to head, Escape saves the log and quits.

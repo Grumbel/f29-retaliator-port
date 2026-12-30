@@ -9,7 +9,8 @@ from the RoboCop 3 port, which has the same 3D engine.
 - `src/computer.hpp` – what the frontend knows of either machine; `src/media.*` finds the games.
 - `src/x86/` – 80286 interpreter; `build/x86_sst` runs the SingleStepTests 80286 suite.
 - `src/pc/` – the PC: `machine.*` (scheduler, ports, savestates: increase its `VERSION`),
-  `services.*` (BIOS and DOS, answered by the host), `vga.*`, `pit.*`, `opl.*`.
+  `services.*` (BIOS and DOS, answered by the host), `vga.*`, `pit.*`, `opl.*`;
+  `effects.*` and `synth.cpp` play new sound effects instead of the speaker's.
 - `src/amiga/machine.*` – scheduler (one scanline at a time), interrupts, bus,
   registers, keyboard, disk DMA, boot stub; `display.cpp`, `blitter.cpp`,
   `paula.cpp`, `cia.*`, `floppy.*` – the chips.

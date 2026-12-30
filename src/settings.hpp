@@ -18,6 +18,7 @@ struct Settings {
   int cockpit = 0;   // with these, on a monitor: 0 = original picture, 1 = 3D cockpit
   int fov = 90;      // of the 3D cockpit on a monitor: degrees across a 16:9 window
   int filter = 0;    // picture: 0 = sharp pixels, 1 = smoothed
+  int effects = 1;   // sounds of the DOS version: 0 = on the PC speaker, 1 = new ones
 
   // Calls f(key, value, least, most) for each.
   template <class F> void each(F f) {
@@ -28,6 +29,7 @@ struct Settings {
     f("cockpit", cockpit, 0, 1);
     f("fov", fov, 60, 120);
     f("filter", filter, 0, 1);
+    f("effects", effects, 0, 1);
   }
 
   void load(const std::filesystem::path& path) {

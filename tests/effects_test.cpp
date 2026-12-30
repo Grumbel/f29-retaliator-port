@@ -1,0 +1,120 @@
+// SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The new sound effects of the DOS version: all can be heard, they end or go round
+// without a click, and they follow the state of the game's sound driver.
+// Usage: effects_test [DIRECTORY]     (writes them there, as templates for others)
+#include "files.hpp"
+#include "pc/effects.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace {
+
+constexpr int RATE = 48000;
+constexpr uint16_t PROGRAM = 0x810;
+constexpr uint32_t DRIVER = 0x5C620;
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+  if (ok) return;
+  std::fprintf(stderr, "effects_test: %s\n", what.c_str());
+  ++failures;
+}
+
+double loudness(const std::vector<int16_t>& audio) {
+  double sum = 0;
+  for (int16_t v : audio) sum += double(v) * v;
+  return std::sqrt(sum / double(audio.size()));
+}
+
+void check_sound(int effect, const char* directory) {
+  const std::string name = pc::Effects::name(effect);
+  const std::vector<float> s = pc::Effects::synthesize(effect, RATE);
+  if (s.empty()) { check(false, name + " is missing"); return; }
+  float most = 0, step = 0;
+  bool finite = true;
+  for (size_t i = 0; i < s.size(); ++i) {
+    finite = finite && std::isfinite(s[i]);
+    most = std::max(most, std::abs(s[i]));
+    if (i) step = std::max(step, std::abs(s[i] - s[i - 1]));
+  }
+  check(finite && most > .1f && most <= 1.001f, name + " has a peak of " + std::to_string(most));
+  if (pc::Effects::loops(effect)) check(std::abs(s.front() - s.back()) <= 1.5f * step, name + " clicks when it starts again");
+  else check(std::abs(s.back()) < .01f, name + " ends with a click");
+  if (!directory) return;
+  std::vector<int16_t> stereo;
+  for (float v : s) stereo.insert(stereo.end(), 2, int16_t(v * 32000));
+  WavWriter out;
+  check(out.open(std::string(directory) + "/" + name + ".wav", RATE), "cannot write " + name);
+  out.add(stereo.data(), s.size());
+}
+
+class Driver {
+public:
+  Driver() {
+    constexpr uint8_t CODE[] = {0x8A, 0xDA, 0xD0, 0xE3, 0x8B, 0xBF, 0x5C, 0x0E, 0x8B, 0x15};
+    std::copy(std::begin(CODE), std::end(CODE), ram.begin() + pc::Effects::routine(PROGRAM));
+    ram[DRIVER + 0xE62] = 0xFF;
+    effects.set_on(true);
+  }
+  void channel(int n, int effect, uint16_t pitch = 0, uint8_t step = 0) {
+    uint8_t* c = &ram[DRIVER + (n ? 0xE43 : 0xE2A)];
+    c[2] = uint8_t(effect);
+    c[0xD] = step;
+    c[0x12] = uint8_t(pitch);
+    c[0x13] = uint8_t(pitch >> 8);
+  }
+  // Loudness of the last half of these seconds.
+  double play(double seconds) {
+    std::vector<int16_t> all;
+    for (int i = 0; i < int(seconds * 70); ++i) {
+      std::vector<int16_t> audio(2 * 685);
+      effects.mix(ram.data(), PROGRAM, audio, 685);
+      all.insert(all.end(), audio.begin(), audio.end());
+    }
+    all.erase(all.begin(), all.begin() + long(all.size() / 4 * 2));
+    return loudness(all);
+  }
+  std::vector<uint8_t> ram = std::vector<uint8_t>(1 << 20);
+  pc::Effects effects{RATE};
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  for (int i = 1; i < pc::Effects::COUNT; ++i) check_sound(i, argc > 1 ? argv[1] : nullptr);
+
+  Driver d;
+  check(pc::Effects::found(d.ram.data(), PROGRAM), "the driver is not found");
+  check(!pc::Effects::found(d.ram.data(), PROGRAM + 1), "a driver is found where there is none");
+  check(d.play(1) == 0, "there is sound without an effect");
+
+  d.channel(0, pc::Effects::ENGINE_INSIDE, 8700);
+  const double idle = d.play(2);
+  d.channel(0, pc::Effects::ENGINE_INSIDE, 4700);
+  const double full = d.play(2);
+  check(idle > 100 && full > 1.3 * idle, "the engine does not follow the throttle");
+  d.channel(0, 13);  // an explosion on the engine's channel
+  d.channel(0, 0);
+  check(d.play(.1) > .5 * full, "the engine stops for an explosion");
+  d.ram[DRIVER + 0xE62] = 0;
+  check(d.play(.5) == 0, "there is sound though the game has switched it off");
+  d.ram[DRIVER + 0xE62] = 0xFF;
+  check(d.play(4) == 0, "the engine does not stop");
+
+  d.effects.start(13, 100);
+  check(d.play(1) > 300, "an explosion is not heard");
+  check(d.play(6) == 0, "an explosion does not end");
+  d.channel(1, pc::Effects::THREAT, 0, 64);
+  check(d.play(1) > 100, "the threat warning is not heard");
+  d.channel(1, 0);
+  check(d.play(2) == 0, "the threat warning does not stop");
+  d.effects.replace(13, std::vector<float>(100, .5f));
+  d.effects.start(13, 0);
+  check(d.play(.1) == 0, "a replacement is not used");
+  return failures != 0;
+}

@@ -212,6 +212,7 @@ bool Frontend::init() {
     if (const char* sim = std::getenv("F29_VR_SIM")) vr::parse_sim(sim, vr_opt_);
     if (opt_.vr_mono) vr_opt_.stereo = false;
   }
+  load_sounds();
   apply_settings();
   if (opt_.headless) return true;
 
@@ -591,6 +592,34 @@ void Frontend::show_until_next(double length) {
 void Frontend::apply_settings() {
   m_.set_cpu_speed(settings_.cpu_speed);
   native_->configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance});
+  if (auto* pc = dynamic_cast<pc::Machine*>(&m_)) pc->set_new_effects(settings_.effects != 0);
+}
+
+// Files of the user replace the new sound effects of the DOS version.
+void Frontend::load_sounds() {
+  auto* pc = dynamic_cast<pc::Machine*>(&m_);
+  const fs::path dir = store_.sounds_dir();
+  std::error_code ec;
+  if (!pc || dir.empty() || !fs::is_directory(dir, ec)) return;
+  for (int i = 1; i < pc::Effects::COUNT; ++i) {
+    const fs::path path = dir / (std::string(pc::Effects::name(i)) + ".wav");
+    if (!fs::exists(path, ec)) continue;
+    const SDL_AudioSpec want{SDL_AUDIO_F32, 1, AUDIO_RATE};
+    SDL_AudioSpec spec{};
+    Uint8 *file = nullptr, *data = nullptr;
+    Uint32 size = 0;
+    int bytes = 0;
+    if (SDL_LoadWAV(path.string().c_str(), &spec, &file, &size) &&
+        SDL_ConvertAudioSamples(&spec, file, int(size), &want, &data, &bytes)) {
+      std::vector<float> samples(size_t(bytes) / sizeof(float));
+      std::memcpy(samples.data(), data, samples.size() * sizeof(float));
+      pc->effects().replace(i, std::move(samples));
+    } else {
+      fprintf(stderr, "f29rx: %s: %s\n", path.string().c_str(), SDL_GetError());
+    }
+    SDL_free(data);
+    SDL_free(file);
+  }
 }
 
 MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options) {
@@ -639,6 +668,8 @@ MenuPage Frontend::main_page() {
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, m_.platform() == Platform::Pc ? "386" : "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
+  if (m_.platform() == Platform::Pc)
+    page.items.push_back(choice("Sound effects", settings_.effects, {{0, "original"}, {1, "new"}}));
   // For a choice that others below it depend on: they come and go.
   auto add_parent = [this, &page](MenuItem item) {
     item.change = [this, change = item.change, at = int(page.items.size())](int step) {

@@ -86,6 +86,7 @@ private:
   void show_until_next(double length);
 
   void apply_settings();
+  void load_sounds();
   MenuItem choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options);
   void toggle_fullscreen();
   void toggle_menu();

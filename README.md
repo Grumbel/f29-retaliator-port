@@ -108,6 +108,13 @@ original resolution). HUD and menus stay as they are. Then there are more choice
 - "Field of view" (with the 3D cockpit): 60 to 120 degrees, measured across a 16:9
   window. Below 90 the displays are partly out of view.
 
+"Sound effects" (DOS version) chooses between the original ones on the PC speaker and
+new ones; the music stays. The engine is only heard after pressing Q twice: Q goes
+through effects without the engine, none, and all. To use other sounds, put WAV files
+into `$XDG_DATA_HOME/f29rx/sounds`, for example `cannon.wav`; the names are in
+`src/pc/effects.cpp`, and `build/effects_test DIRECTORY` writes the built-in ones.
+Files for the engines, the afterburner, the wind and `eject-alarm` are repeated.
+
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.
 

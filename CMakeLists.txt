@@ -100,10 +100,12 @@ add_library(nuked_opl3 STATIC third_party/nuked-opl3/opl3.c)
 target_include_directories(nuked_opl3 SYSTEM PUBLIC third_party/nuked-opl3)
 add_library(pc STATIC
   src/x86/cpu.cpp
+  src/pc/effects.cpp
   src/pc/machine.cpp
   src/pc/opl.cpp
   src/pc/pit.cpp
   src/pc/services.cpp
+  src/pc/synth.cpp
   src/pc/vga.cpp)
 target_include_directories(pc PUBLIC src)
 target_link_libraries(pc PUBLIC nuked_opl3)
@@ -194,6 +196,12 @@ if(BUILD_TESTING)
   target_link_libraries(pit_test PRIVATE pc)
   target_compile_options(pit_test PRIVATE -Wall -Wextra)
   add_test(NAME pit COMMAND pit_test)
+
+  # effects_test DIRECTORY writes the new sound effects
+  add_executable(effects_test tests/effects_test.cpp)
+  target_link_libraries(effects_test PRIVATE pc)
+  target_compile_options(effects_test PRIVATE -Wall -Wextra)
+  add_test(NAME effects COMMAND effects_test)
 
   add_executable(menu_test tests/menu_test.cpp)
   target_include_directories(menu_test PRIVATE src)

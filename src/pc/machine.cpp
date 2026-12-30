@@ -19,7 +19,7 @@ constexpr int REPEAT_DELAY = 18, REPEAT_EVERY = 3;  // frames: the fastest setti
 constexpr uint32_t VERSION = 1;  // of savestates; increase when serialize() changes
 }  // namespace
 
-Machine::Machine(const Config& config) : config_(config), pit_(AUDIO_RATE), opl_(AUDIO_RATE) {
+Machine::Machine(const Config& config) : config_(config), pit_(AUDIO_RATE), opl_(AUDIO_RATE), effects_(AUDIO_RATE) {
   config_.cpu_speed = std::clamp(config.cpu_speed, 1, MAX_CPU_SPEED);
   cpu.bus = this;
   cpu.memory = ram_.data();
@@ -42,7 +42,20 @@ void Machine::hook(uint32_t address) {
   hooks_[address & (x86::MEMORY - 1)] = 1;
 }
 
-void Machine::hooked(uint32_t address) { if (observer_) observer_->execute(*this, address); }
+void Machine::set_new_effects(bool on) {
+  if (on) hook(Effects::routine(program_));
+  effects_.set_on(on);
+}
+
+void Machine::hooked(uint32_t address) {
+  if (address == Effects::routine(program_) && effects_.on() && Effects::found(ram_.data(), program_)) {
+    sync_timer();
+    const int effect = cpu.r[x86::AX] & 0xFF;
+    if (effect && effect < Effects::COUNT) log("sound effect %d, %s\n", effect, Effects::name(effect));
+    effects_.start(effect, pit_.audio.size());
+  }
+  if (observer_) observer_->execute(*this, address);
+}
 
 void Machine::video_write(uint32_t at, uint8_t v) {
   if (watch_video_ && observer_) observer_->video_write(at, vga_.written_bits(v));
@@ -104,7 +117,8 @@ void Machine::finish_frame() {
   const std::vector<int16_t>& speaker = pit_.audio;
   audio_.clear();
   opl_.mix(audio_, speaker.size());
-  for (size_t i = 0; i < speaker.size(); ++i)
+  if (effects_.on() && Effects::found(ram_.data(), program_)) effects_.mix(ram_.data(), program_, audio_, speaker.size());
+  else for (size_t i = 0; i < speaker.size(); ++i)
     for (size_t c = 0; c < 2; ++c)
       audio_[2 * i + c] = int16_t(std::clamp(audio_[2 * i + c] + speaker[i], -32768, 32767));
   if (host_) host_->frame(fb_.data(), audio_.data(), audio_.size() / 2);
@@ -334,6 +348,7 @@ bool Machine::load_state(std::vector<uint8_t> data) {
   }
   set_cpu_speed(speed);
   pit_.audio.clear();
+  effects_.forget();
   if (ok) draw();
   return ok;
 }

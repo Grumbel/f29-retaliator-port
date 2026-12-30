@@ -7,6 +7,7 @@
 #pragma once
 
 #include "computer.hpp"
+#include "pc/effects.hpp"
 #include "pc/opl.hpp"
 #include "pc/pit.hpp"
 #include "pc/vga.hpp"
@@ -76,6 +77,9 @@ public:
   void set_observer(Observer* observer) { observer_ = observer; }
   void hook(uint32_t address);
   void watch_video(bool on) { watch_video_ = on; }
+  // New sounds instead of the speaker's. Not in savestates.
+  void set_new_effects(bool on);
+  Effects& effects() { return effects_; }
   const Vga& vga() const { return vga_; }
   // Where the picture in framebuffer() is in the video memory.
   uint16_t picture_start() const { return picture_start_; }
@@ -148,6 +152,7 @@ private:
   Vga vga_;
   Pit pit_;
   Opl opl_;
+  Effects effects_;
   std::array<Pic, 2> pic_;
 
   int line_ = 0;

@@ -4,8 +4,9 @@
 #
 # The same for the DOS version as tests/smoke.sh for the Amiga's: through the
 # menus, a flight, a savestate that must go on like the run it was made in, sound,
-# the pilots' log, and in all four theatres native 3D scenes that look like the
-# original's and do not change the game.
+# old sound effects that leave the game as it is with the new ones, the pilots'
+# log, and in all four theatres native 3D scenes that look like the original's and
+# do not change the game.
 # Usage: tests/smoke_dos.sh DIRECTORY [OUTDIR]     (F29 names the program to test)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +29,7 @@ silent() { [ "$(tail -c +45 "$1" | tr -d '\0' | wc -c)" -eq 0 ]; }
 ! cmp -s "$out"/flight/{start,turn}.ppm || fail "the joystick does not steer"
 ! silent "$out/flight/sound.wav" || fail "there is no sound"
 pids=()
-( { echo "0 load ../flight/on.state"; echo "1 joy dr"; echo "61 joy -"
+( { echo "0 load ../flight/on.state"; echo "0 set effects 0"; echo "1 joy dr"; echo "61 joy -"
     echo "81 shot turn.ppm"; echo "81 ram turn.ram"; echo "82 quit"; } | play again --no-save
   cmp "$out"/{flight,again}/turn.ram
   cmp "$out"/{flight,again}/turn.ppm ) & pids+=($!)

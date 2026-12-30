@@ -162,6 +162,8 @@ public:
   uint32_t checksum() const { return checksum_; }
   // Empty when there is nowhere to put them.
   std::filesystem::path states_dir() const { return root_.empty() ? root_ : root_ / "savestates"; }
+  // Sound effects of the user, for the DOS version. Empty when there is no such place.
+  std::filesystem::path sounds_dir() const { return root_.empty() ? root_ : root_ / "sounds"; }
   std::vector<std::filesystem::path> state_files() const { return find_state_files(root_).existing; }
   std::filesystem::path new_state_path() const { return find_state_files(root_).next; }
 
