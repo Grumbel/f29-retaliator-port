@@ -749,7 +749,7 @@ void Frontend::open_slots(bool saving) {
   MenuPage page = make_slots(saving);
   const bool empty = page.items.empty();
   menu_.push(std::move(page));
-  if (empty) menu_.message = "There are no savestates";
+  if (empty) menu_.message = "There are no savestates of this version";
 }
 
 MenuPage Frontend::make_slots(bool saving) {
@@ -759,7 +759,7 @@ MenuPage Frontend::make_slots(bool saving) {
     std::ifstream in(path, std::ios::binary);
     StateHeader header;
     const StateHeaderKind kind = read_state_header(in, header);
-    if (kind == StateHeaderKind::Bad) continue;
+    if (!lists_state(kind, header, store_.checksum())) continue;
     Found row;
     row.number = state_file_number(path);
     row.state.path = path;
@@ -842,7 +842,7 @@ void Frontend::delete_saved(const fs::path& path, bool saving, int index) {
   if (!page.items.empty()) page.at = std::min(index, int(page.items.size()) - 1);
   const bool empty = page.items.empty();
   menu_.replace(std::move(page));
-  menu_.message = empty ? "There are no savestates" : "Deleted";
+  menu_.message = empty ? "There are no savestates of this version" : "Deleted";
 }
 
 std::string Frontend::load_state(const fs::path& path) {

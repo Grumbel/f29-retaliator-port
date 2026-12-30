@@ -74,6 +74,15 @@ int main() {
     return fail("a savestate for another disk was applied");
 
   {
+    std::ifstream in(good, std::ios::binary);
+    StateHeader header;
+    const StateHeaderKind kind = read_state_header(in, header);
+    if (!lists_state(kind, header, 0x91e9e134)) return fail("a savestate of this game is hidden");
+    if (lists_state(kind, header, 1)) return fail("a savestate of another game is listed");
+    if (lists_state(StateHeaderKind::Bad, header, 0x91e9e134)) return fail("a damaged header is listed");
+  }
+
+  {
     std::fstream out(good, std::ios::binary | std::ios::in | std::ios::out);
     out.seekp(8);
     const uint32_t version = 99;

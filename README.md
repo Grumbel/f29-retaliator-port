@@ -33,7 +33,8 @@ all options.
 
 The pilot's log that the game saves and the savestates go to
 `$XDG_DATA_HOME/f29rx` (`~/.local/share/f29rx`), settings to
-`$XDG_CONFIG_HOME/f29rx`; the original image is not modified. Directories from
+`$XDG_CONFIG_HOME/f29rx`; the original image is not modified. The menu
+lists only the savestates of the version that is running. Directories from
 before the rename, called `f29-retaliator`, are renamed at the first start.
 
 `f29rx --vr DISK` plays in an OpenXR headset, see [docs/vr.md](docs/vr.md).

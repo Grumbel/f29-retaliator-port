@@ -65,6 +65,12 @@ inline StateHeaderKind read_state_header(std::istream& in, StateHeader& h) {
   return StateHeaderKind::Ok;
 }
 
+// Whether the menu offers it: only what belongs to the game that is running,
+// `disk`. For another format version that is not known.
+inline bool lists_state(StateHeaderKind kind, const StateHeader& h, uint32_t disk) {
+  return kind == StateHeaderKind::OtherVersion || (kind == StateHeaderKind::Ok && h.disk == disk);
+}
+
 inline std::string read_state(const std::filesystem::path& path, Computer& machine, uint32_t disk) {
   std::ifstream in(path, std::ios::binary);
   if (!in) return "cannot read " + path.string();
