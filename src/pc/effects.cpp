@@ -17,7 +17,7 @@ constexpr uint32_t CHANNEL[2] = {0xE2A, 0xE43}, SWITCH = 0xE62;
 constexpr uint32_t PLAYING = 2, STEP = 0xD;  // in a channel
 // In the segment of the program.
 constexpr uint32_t FLAGS = 0xFB3A, THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, VIEW = 0xA720,
-                   HEIGHT = 0x5115, BRAKES_OUT = 0xFF7D, FLAPS_OUT = 0xFF7E, GEAR_OUT = 0xFF7F;  // these three: bit 1
+                   HEIGHT = 0x5115, POSITION = 0x3984, BRAKES_OUT = 0xFF7D, FLAPS_OUT = 0xFF7E, GEAR_OUT = 0xFF7F;  // these three: bit 1
 constexpr double TICKS = 505;  // of the driver, per second
 constexpr size_t MOST_VOICES = 16;
 constexpr int KEY = 16;
@@ -79,6 +79,7 @@ void Effects::forget() {
   for (Loop& l : loops_) l = {l.effect};
   jet_ = std::make_unique<Jet>(rate_);
   flight_ = {};
+  moving_ = 0;
   levers_ = -1;
   key_ = 0;
   quiet_ = 0;
@@ -100,6 +101,16 @@ void Effects::start(int effect, size_t delay) {
   const auto same = std::count_if(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.effect == effect && v.at < size_t(rate_) / 2; });
   if (voices_.size() >= MOST_VOICES) voices_.erase(voices_.begin());
   voices_.push_back({effect, 0, delay, 1 / float(1 + same)});
+}
+
+// Speed and altitude stay as they were after a crash and in the menus, but the plane
+// stands still there. It moves with the steps of the game, less often than this is called.
+bool Effects::moving(const uint8_t* game, size_t frames) {
+  const bool moved = !std::equal(position_.begin(), position_.end(), game + POSITION);
+  std::copy_n(game + POSITION, position_.size(), position_.begin());
+  if (moved && levers_ >= 0) moving_ = size_t(rate_) * 2 / 5;
+  else moving_ -= std::min(moving_, frames);
+  return moving_ > 0;
 }
 
 void Effects::levers(const uint8_t* game, size_t frames) {
@@ -124,39 +135,42 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
   const uint8_t* game = ram + (uint32_t(program) << 4);
   flight_.outside = game[VIEW] >= 4;  // 0 to 3 look out of the cockpit
 
+  const bool moves = moving(game, frames);
   levers(game, frames);
+  flight_.power = std::min(1.f, float(word(game + THROTTLE)) / 500);
+  flight_.speed = std::min(1.5f, float(word(game + SPEED)) / 6400);
+  flight_.height = 4 * float(int16_t(word(game + HEIGHT))) - 80;  // as the HUD shows it
+  flight_.load = std::abs(float(int8_t(game[LOAD])) / 10 - 1);
 
   // An explosion takes the engine's channel, which stays silent after it until the
   // next step of the game. The engine goes on here.
   const int playing = engine[PLAYING];
   quiet_ = playing ? 0 : quiet_ + frames;
   if (playing >= WIND && playing <= ENGINE_INSIDE) {
-    flight_.power = std::min(1.f, float(word(game + THROTTLE)) / 500);
-    flight_.speed = std::min(1.5f, float(word(game + SPEED)) / 6400);
-    flight_.height = 4 * float(int16_t(word(game + HEIGHT))) - 80;  // as the HUD shows it
-    flight_.load = std::abs(float(int8_t(game[LOAD])) / 10 - 1);
     const bool burner = playing != WIND && game[FLAGS] & 2;
     flight_.engine = playing != WIND && !replaced_[size_t(playing)];
-    const bool parachute = game[VIEW] >= 0xC;
-    // The file of an engine has its own air. Without an engine the wind is all there is.
-    flight_.air = playing == WIND ? !parachute && !replaced_[WIND] : flight_.engine;
     flight_.burner = burner && !replaced_[AFTERBURNER];
 
     // Sounds that repeat are played faster instead.
-    for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE}) loop(e).to_gain = 0;
-    Loop& now = loop(playing);
-    if (playing == WIND && flight_.air == 0) {
-      now.to_gain = parachute ? 1 : .4f + .6f * std::min(1.f, flight_.speed);
-      now.to_rate = parachute ? 1 : .7f + .6f * flight_.speed;
-    } else if (replaced_[size_t(playing)]) {
-      now.to_gain = .45f + .55f * flight_.power;
-      now.to_rate = .65f + .4f * flight_.power + .15f * flight_.speed;
+    for (int e : {ENGINE_OUTSIDE, ENGINE_INSIDE}) loop(e).to_gain = 0;
+    if (playing != WIND && replaced_[size_t(playing)]) {
+      loop(playing).to_gain = .45f + .55f * flight_.power;
+      loop(playing).to_rate = .65f + .4f * flight_.power + .15f * flight_.speed;
     }
     loop(AFTERBURNER).to_gain = !burner || !replaced_[AFTERBURNER] ? 0 : flight_.outside ? 1 : .7f;
   } else if (quiet_ > size_t(rate_) / 4) {
-    for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE, AFTERBURNER}) loop(e).to_gain = 0;
-    flight_.engine = flight_.burner = flight_.air = 0;
+    for (int e : {ENGINE_OUTSIDE, ENGINE_INSIDE, AFTERBURNER}) loop(e).to_gain = 0;
+    flight_.engine = flight_.burner = 0;
   }
+
+  // The game ends its engine without throttle, and has wind only on a parachute and
+  // for a few other cases. Here there is wind as long as the plane flies.
+  const bool parachute = game[VIEW] >= 0xC, wind = moves && !parachute;
+  flight_.air = wind && !replaced_[WIND];
+  Loop& air = loop(WIND);
+  air.to_gain = parachute ? playing == WIND : wind && replaced_[WIND] ? .4f + .6f * std::min(1.f, flight_.speed) : 0;
+  if (air.to_gain > 0) air.to_rate = parachute ? 1 : .7f + .6f * flight_.speed;
+
   loop(EJECT_ALARM).to_gain = other[PLAYING] == EJECT_ALARM;
 
   // The better an enemy aims, the faster it beeps. Each beep is a sound of its own.
@@ -185,9 +199,10 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
   }
   voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [this](const Voice& v) { return v.at >= sounds_[size_t(v.effect)].size(); }), voices_.end());
 
+  jet_->set_volumes(volumes_.engine, volumes_.wind);
   for (size_t i = 0; i < frames; ++i) {
     outside_ += ((flight_.outside ? 1.f : 0.f) - outside_) / (.05f * float(rate_));
-    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * volumes_.engine * jet_->next(flight_);
+    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * jet_->next(flight_);
   }
 
   const float slow = 1 - std::exp(-1.f / (.12f * float(rate_)));
@@ -196,7 +211,7 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
     if (l.gain == 0) l.rate = l.to_rate;
     const std::vector<float>& sound = sounds_[size_t(l.effect)];
     const double length = double(sound.size());
-    const float level = LEVEL[l.effect] * (l.effect == EJECT_ALARM ? volumes_.cockpit : volumes_.engine / .6f);
+    const float level = LEVEL[l.effect] * (l.effect == EJECT_ALARM ? volumes_.cockpit : (l.effect == WIND ? volumes_.wind : volumes_.engine) / .6f);
     l.at = std::fmod(l.at, length);
     for (float& out : sum_) {
       l.gain += slow * (l.to_gain - l.gain);

@@ -25,7 +25,10 @@ public:
   // Goes to a state at once.
   void settle(const JetState& to) { now_ = to; }
 
-  // The next sample, about -1 to 1.
+  // Separate, but before both are blurred into one sound.
+  void set_volumes(float engine, float wind) { engine_volume_ = engine; wind_volume_ = wind; }
+
+  // The next sample, about -1 to 1 at volumes of 1.
   float next(const JetState& to) {
     // What the throttle and afterburner are ahead of the engine: it is heard as a kick.
     const float surge = std::clamp(to.power - now_.power, 0.f, 1.f), light = std::clamp(to.burner - now_.burner, 0.f, 1.f);
@@ -45,12 +48,12 @@ public:
     // so that they blur into one sound.
     const float x = noise_();
     float v = 0;
-    if (now_.engine > 1e-4f) v += now_.engine * engine(x, surge);
-    if (now_.air > 1e-4f) v += now_.air * wind(x);
+    if (now_.engine > 1e-4f) v += engine_volume_ * now_.engine * engine(x, surge);
+    if (now_.air > 1e-4f) v += wind_volume_ * now_.air * wind(x);
     v = 6 * std::tanh(v / 6);
-    if (now_.burner > 1e-4f) v += now_.burner * burner(light);
+    if (now_.burner > 1e-4f) v += engine_volume_ * now_.burner * burner(light);
     // The cockpit lets through the deep part, and more the faster the air is outside.
-    const float hz = view(700 + 2600 * now_.air * std::min(now_.speed, 1.2f), 5500);
+    const float hz = view(700 + 2600 * std::min(1.f, 2 * wind_volume_) * now_.air * std::min(now_.speed, 1.2f), 5500);
     v = view(1, 1.5f) * wall2_.low(wall_.low(v, hz), hz);
     return v;
   }
@@ -145,7 +148,7 @@ private:
   static constexpr size_t PAST = 1024;
   float rate_;
   JetState now_;
-  float view_ = 0, phase_ = 0;
+  float engine_volume_ = 1, wind_volume_ = 1, view_ = 0, phase_ = 0;
   std::array<float, PAST> past_{};
   size_t at_ = PAST;
   Noise noise_{31};

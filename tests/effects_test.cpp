@@ -91,6 +91,7 @@ public:
     std::vector<int16_t> all;
     for (int i = 0; i < int(seconds * 70); ++i) {
       std::vector<int16_t> audio(2 * 685);
+      if (flying) ++ram[(PROGRAM << 4) + 0x3988];
       effects.mix(ram.data(), PROGRAM, audio, 685);
       all.insert(all.end(), audio.begin(), audio.end());
     }
@@ -100,6 +101,7 @@ public:
   }
   std::vector<uint8_t> ram = std::vector<uint8_t>(1 << 20);
   std::vector<int16_t> last;
+  bool flying = false;
   pc::Effects effects{RATE};
 };
 
@@ -116,6 +118,7 @@ int main(int argc, char** argv) {
   constexpr uint32_t THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, HEIGHT = 0x5115, FLAGS = 0xFB3A, VIEW = 0xA720;
   d.game(LOAD, 10);
   d.game(HEIGHT, 2520);  // 10000 feet
+  d.flying = true;
   d.channel(0, pc::Effects::ENGINE_INSIDE);
   const double idle = d.play(4);
   d.game(THROTTLE, 500);
@@ -154,9 +157,11 @@ int main(int argc, char** argv) {
   d.ram[DRIVER + 0xE62] = 0;
   check(d.play(.5) == 0, "there is sound though the game has switched it off");
   d.ram[DRIVER + 0xE62] = 0xFF;
-  check(d.play(4) == 0, "the engine does not stop");
+  check(d.play(4) > .3 * full, "the wind stops with the engine");
+  d.flying = false;
+  check(d.play(4) == 0, "the engine does not stop, or the wind of a plane that stands");
 
-  d.channel(0, pc::Effects::WIND);  // the engine is off
+  d.flying = true;  // without an engine
   d.game(SPEED, 1600);
   const double slow_wind = d.play(4);
   const double murmur = d.bright();
@@ -185,7 +190,12 @@ int main(int argc, char** argv) {
   d.game(GEAR, 0);
   d.game(SPEED, 0);
   check(d.play(4) < slow_wind, "there is wind without speed");
-  d.channel(0, 0);
+  d.game(SPEED, 5600);
+  d.play(4);
+  d.effects.set_volumes({.wind = 0});
+  check(d.play(2) == 0, "the wind cannot be switched off");
+  d.effects.set_volumes({});
+  d.flying = false;
   check(d.play(4) == 0, "the wind does not stop");
   d.game(GEAR, 2);
   check(d.play(1) == 0, "the gear moves without a key");

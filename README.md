@@ -113,10 +113,10 @@ original resolution). HUD and menus stay as they are. Then there are more choice
   on the ground. In VR it is off at first, as it can make sick, and never turns the view.
 
 "Sound..." in the menu has the volume of everything and, in the DOS version, of the
-music, engine and wind, weapons and explosions, and cockpit and warnings.
+music, engine, wind, weapons and explosions, and cockpit and warnings.
 "Sound effects" there chooses between the original ones on the PC speaker and
 new ones; the music stays. The engine is only heard after pressing Q twice: Q goes
-through effects without the engine, none, and all. The new engine follows throttle,
+through effects without the engine, none, and all. The wind does not depend on the engine. The new engine follows throttle,
 afterburner and airspeed, and the wind gets much louder and brighter with speed, and louder in hard turns.
 In the cockpit all that comes from outside is muffled; the outside views have the full blast.
 The wind gets weaker with altitude and is loudest just above the ground.

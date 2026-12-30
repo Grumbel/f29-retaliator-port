@@ -50,7 +50,7 @@ public:
   void set_on(bool on);
   bool on() const { return on_; }
   // 0 to 1. An engine and wind at 1 nearly drown the others.
-  struct Volumes { float engine = .6f, weapons = 1, cockpit = 1; };
+  struct Volumes { float engine = .6f, wind = .6f, weapons = 1, cockpit = 1; };
   void set_volumes(const Volumes& volumes) { volumes_ = volumes; }
   // Something else than the built-in sound, at the sample rate of the machine.
   void replace(int effect, std::vector<float> samples);
@@ -89,7 +89,10 @@ private:
   Filter canopy_;          // between the cockpit and sounds from outside
   float outside_ = 0;      // follows the view
   void levers(const uint8_t* game, size_t frames);
+  bool moving(const uint8_t* game, size_t frames);
 
+  std::array<uint8_t, 12> position_{};
+  size_t moving_ = 0;      // samples left until the plane counts as standing
   int levers_ = -1;        // gear, flaps and brakes as they were; -1 is unknown
   size_t key_ = 0;         // samples left in which a lever may follow a key
   size_t quiet_ = 0;       // samples since the engine's channel fell silent

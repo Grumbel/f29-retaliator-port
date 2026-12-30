@@ -23,7 +23,7 @@ struct Settings {
   int effects = 1;   // sounds of the DOS version: 0 = on the PC speaker, 1 = new ones
   // In percent. The first is for all, the last for the speaker, the others for the
   // music and the new effects of the DOS version.
-  int volume = 100, music_volume = 100, engine_volume = 60, weapon_volume = 100, cockpit_volume = 100, speaker_volume = 100;
+  int volume = 100, music_volume = 100, engine_volume = 60, wind_volume = 60, weapon_volume = 100, cockpit_volume = 100, speaker_volume = 100;
 
   // Calls f(key, value, least, most) for each.
   template <class F> void each(F f) {
@@ -40,6 +40,7 @@ struct Settings {
     f("volume", volume, 0, 100);
     f("music_volume", music_volume, 0, 100);
     f("engine_volume", engine_volume, 0, 100);
+    f("wind_volume", wind_volume, 0, 100);
     f("weapon_volume", weapon_volume, 0, 100);
     f("cockpit_volume", cockpit_volume, 0, 100);
     f("speaker_volume", speaker_volume, 0, 100);
@@ -47,6 +48,7 @@ struct Settings {
 
   void load(const std::filesystem::path& path) {
     std::ifstream in(path);
+    wind_volume = -1;
     for (std::string line; std::getline(in, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       const size_t eq = line.find('=');
@@ -55,6 +57,7 @@ struct Settings {
         if (line.compare(0, eq, key) == 0) value = std::clamp(std::atoi(line.c_str() + eq + 1), least, most);
       });
     }
+    if (wind_volume < 0) wind_volume = engine_volume;  // they were one before
   }
   bool save(const std::filesystem::path& path) {
     std::error_code ec;

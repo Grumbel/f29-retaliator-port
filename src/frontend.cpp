@@ -611,7 +611,7 @@ void Frontend::apply_settings() {
     pc->set_new_effects(settings_.effects != 0);
     const auto part = [](int percent) { return float(percent) / 100; };
     pc->set_volumes(part(settings_.music_volume), part(settings_.speaker_volume));
-    pc->effects().set_volumes({part(settings_.engine_volume), part(settings_.weapon_volume), part(settings_.cockpit_volume)});
+    pc->effects().set_volumes({part(settings_.engine_volume), part(settings_.wind_volume), part(settings_.weapon_volume), part(settings_.cockpit_volume)});
   }
   if (audio_) SDL_SetAudioStreamGain(audio_, float(settings_.volume) / 100);
 }
@@ -789,7 +789,8 @@ MenuPage Frontend::sound_page() {
   };
   page.items.push_back(std::move(effects));
   if (settings_.effects) {
-    page.items.push_back(percent("  Engine and wind", settings_.engine_volume));
+    page.items.push_back(percent("  Engine", settings_.engine_volume));
+    page.items.push_back(percent("  Wind", settings_.wind_volume));
     page.items.push_back(percent("  Weapons and explosions", settings_.weapon_volume));
     page.items.push_back(percent("  Cockpit and warnings", settings_.cockpit_volume));
   } else {
