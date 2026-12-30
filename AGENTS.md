@@ -18,6 +18,7 @@ from the RoboCop 3 port, which has the same 3D engine.
   (and `VERSION` increased). `src/slots.hpp` is the file format.
 - `src/frontend.*` – SDL3 window, sound, menu, scripted input; `src/input.hpp`,
   `src/disk_store.hpp` (which disk is used, its saved copy), `src/settings.hpp`.
+- `src/startup_report.hpp` – version, game and paths, printed at the start.
 - `src/ui.hpp` – canvas and colours of the port's menu (`src/menu.hpp`) and help
   (`src/pilot_card.hpp`), drawn at the display's resolution with `src/stroke_font.hpp`.
 - `src/error_window.*`, `src/error_page.hpp` – window that says why the port cannot start.

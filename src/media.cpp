@@ -116,7 +116,7 @@ bool unzip(const Bytes& z, int depth, const std::string& path, Found& out, std::
       error = "cannot unpack " + name;
       return false;
     }
-    if (adf) out.amiga.push_back({Platform::Amiga, name, std::move(b), {}, {}});
+    if (adf) out.amiga.push_back({Platform::Amiga, path + "/" + name, std::move(b), {}, {}});
     else if (dos) add_dos_file(path + "/" + name, std::move(b), out);
     else if (is_zip(b) && !unzip(b, depth + 1, path + "/" + name, out, error)) return false;
   }
@@ -135,7 +135,7 @@ bool read_file(const std::filesystem::path& path, Found& out, std::string& error
   if (!load(path, b)) { error = "cannot open file"; return false; }
   if (is_zip(b)) return unzip(b, 0, path.string(), out, error);
   if (b.size() != amiga::ADF_SIZE) { error = "neither a ZIP file nor an 880 KB ADF disk image"; return false; }
-  out.amiga.push_back({Platform::Amiga, path.filename().string(), std::move(b), {}, {}});
+  out.amiga.push_back({Platform::Amiga, path.string(), std::move(b), {}, {}});
   return true;
 }
 

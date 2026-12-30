@@ -17,7 +17,7 @@ namespace media {
 
 struct Game {
   Platform platform = Platform::Amiga;
-  std::string name;  // where it was found
+  std::string name;  // path where it was found, also inside of archives
   std::vector<uint8_t> disk;                         // Amiga: an ADF image
   std::map<std::string, std::vector<uint8_t>> files;  // DOS: by name, in capitals
   std::string program;                               // DOS: the one to start

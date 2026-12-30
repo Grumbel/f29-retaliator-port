@@ -126,8 +126,7 @@ public:
     }
     game = *pick;
     checksum_ = checksum_of(game);
-    printf("f29rx: %s: %s\n", game.platform == Platform::Pc ? "DOS version" : "disk", game.name.c_str());
-    const std::filesystem::path dir = save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
+    const std::filesystem::path dir = data_dir(save_dir);
     if (dir.empty()) return true;
     root_ = dir;
     if (!save) return true;
@@ -159,7 +158,14 @@ public:
     write(path_, machine.saved_data());
   }
 
+  // Where all that is kept goes: `save_dir`, or the usual place if that is empty.
+  static std::filesystem::path data_dir(const std::string& save_dir) {
+    return save_dir.empty() ? user_dir("XDG_DATA_HOME", ".local/share") : std::filesystem::path(save_dir);
+  }
+
   uint32_t checksum() const { return checksum_; }
+  // The port's copy of the disk or file with the pilots' log. Empty when it is not kept.
+  const std::filesystem::path& log_path() const { return path_; }
   // Empty when there is nowhere to put them.
   std::filesystem::path states_dir() const { return root_.empty() ? root_ : root_ / "savestates"; }
   // Sound effects of the user, for the DOS version. Empty when there is no such place.

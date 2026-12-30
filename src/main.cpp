@@ -7,6 +7,7 @@
 #define SDL_MAIN_HANDLED
 #include "error_window.hpp"
 #include "frontend.hpp"
+#include "startup_report.hpp"
 
 #include <SDL3/SDL_main.h>
 
@@ -138,10 +139,12 @@ int main(int argc, char** argv) {
     usage(stderr);
     return 2;
   }
+  startup_report::print_program(opt, F29_VERSION);
   DiskStore store;
   media::Game game;
   std::string error;
   if (!store.open(opt.disks, opt.which, opt.save_dir, opt.save, game, error)) return fail(opt, error);
+  startup_report::print_game(opt, game, store);
   std::unique_ptr<Computer> machine;
   if (game.platform == Platform::Pc) {
     auto computer = std::make_unique<pc::Machine>(opt.pc);

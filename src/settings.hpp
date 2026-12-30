@@ -98,3 +98,9 @@ inline std::filesystem::path user_dir(const char* variable, const char* fallback
 #endif
   return {};
 }
+
+// Empty if there is no place for it.
+inline std::filesystem::path settings_file() {
+  const std::filesystem::path dir = user_dir("XDG_CONFIG_HOME", ".config");
+  return dir.empty() ? dir : dir / "settings.conf";
+}

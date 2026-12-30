@@ -203,8 +203,8 @@ bool Frontend::init() {
     return false;
   }
   if (!opt_.headless) {
-    const fs::path dir = user_dir("XDG_CONFIG_HOME", ".config");
-    if (!dir.empty()) settings_.load(settings_path_ = dir / "settings.conf");
+    settings_path_ = settings_file();
+    if (!settings_path_.empty()) settings_.load(settings_path_);
   }
   if (opt_.cpu_speed) settings_.cpu_speed = opt_.cpu_speed;
   if (opt_.vr) {
