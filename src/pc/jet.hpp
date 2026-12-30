@@ -16,8 +16,9 @@ class Jet {
 public:
   explicit Jet(int sample_rate)
       : rate_(float(sample_rate)), weight_(rate_), chest_(rate_), roar_(rate_), tear_(rate_), jitter_(rate_),
-        growl_(rate_), scream_(rate_), wall_(rate_), wall2_(rate_), canopy_(rate_), deep_(rate_), mid_(rate_), crackle_(rate_), gust_(rate_), air_(rate_), rush_(rate_), buffet_(rate_),
-        even_(rate_, .02f), even2_(rate_, .02f), whine_(rate_), over_(rate_) {}
+        growl_(rate_), scream_(rate_), wall_(rate_), wall2_(rate_), deep_(rate_), mid_(rate_), crackle_(rate_), gust_(rate_), air_(rate_), rush_(rate_), body_(rate_), buffet_(rate_),
+        even_(rate_, .02f), even2_(rate_, .02f), even3_(rate_, .02f), even4_(rate_, .05f),
+        whine_(rate_), over_(rate_) {}
 
   // Goes to a state at once.
   void settle(const JetState& to) { now_ = to; }
@@ -34,13 +35,17 @@ public:
     follow(now_.burner, to.burner, .25f);
     follow(now_.load, to.load, .4f);
     follow(view_, to.outside ? 1.f : 0.f, .05f);
+    // Engine and air are made of the same noise, and are driven and muffled together,
+    // so that they blur into one sound.
+    const float x = noise_();
     float v = 0;
-    if (now_.engine > 1e-4f) v += now_.engine * engine(surge);
+    if (now_.engine > 1e-4f) v += now_.engine * engine(x, surge);
+    if (now_.air > 1e-4f) v += now_.air * wind(x);
+    v = 3 * std::tanh(v / 3);
     if (now_.burner > 1e-4f) v += now_.burner * burner(light);
-    // The cockpit lets through the deep part, and more of the wind, which is right outside.
-    const float hz = view(700, 15000);
+    // The cockpit lets through the deep part, and more the faster the air is outside.
+    const float hz = view(700 + 4300 * now_.air * std::min(now_.speed, 1.2f), 15000);
     v = wall2_.low(wall_.low(v, hz), hz);
-    if (now_.air > 1e-4f) v += canopy_.low(now_.air * wind(), view(2200, 15000));
     return v;
   }
 
@@ -48,8 +53,8 @@ private:
   void follow(float& value, float to, float seconds) const { value += (to - value) / (seconds * rate_); }
   float view(float inside, float outside) const { return inside + view_ * (outside - inside); }
 
-  float engine(float surge) {
-    const float power = now_.power, x = noise_();
+  float engine(float x, float surge) {
+    const float power = now_.power;
     const float pitch = std::clamp(.8f * power + .3f * now_.speed, 0.f, 1.1f);
 
     // At a constant speed nothing may go up and down: no sweeps, no tones that beat,
@@ -87,14 +92,17 @@ private:
   }
 
   // Along the canopy: with speed it gets a lot louder and rises from a murmur to a
-  // roar with a hiss. Its gusts are weak, or it flutters.
-  float wind() {
-    const float speed = now_.speed, rough = std::clamp(now_.load, 0.f, 3.f), x = noise_();
-    const float loud = std::min(1.6f, speed * speed * (1 + .3f * rough));
-    if (loud < 1e-5f) return 0;
-    const float gust = std::max(0.f, 1 + (6 + 5 * rough) * gust_.low(noise_(), 1));
-    return view(3.4f, 1.3f) * loud * gust *
-           (.75f * air_.band(x, 350 + 1900 * speed, .6f) + .4f * speed * rush_.band(x, 1500 + 4000 * speed, .7f) + 1.2f * buffet_.low(x, 90 + 160 * speed, .7f));
+  // roar with a hiss. Its turbulence is too fast to be heard as flutter, and only
+  // its bass is held at one level, like the engine's.
+  float wind(float x) {
+    const float speed = now_.speed, rough = std::clamp(now_.load, 0.f, 3.f);
+    if (speed < 1e-3f) return 0;
+    const float loud = std::min(1.7f, speed * std::sqrt(speed) * (1 + .25f * rough));
+    const float bass = std::tanh(1.3f * even3_(buffet_.low(x, 70 + 110 * speed, .7f)));
+    const float turbulence = 1 + (.16f + .05f * rough) * std::tanh(even4_(gust_.band(noise_(), 30 + 50 * speed, 1.5f)));
+    const float air = 2.6f * body_.low(x, 250 + 350 * speed, .6f) + 2 * air_.low(x, 400 + 2000 * speed, .6f) +
+                      4 * speed * rush_.band(x, 1200 + 3300 * speed, .5f);
+    return loud * (view(.75f, .6f) * bass + view(1.7f, .85f) * turbulence * std::tanh(1.5f * air));
   }
 
   float saw(float hz) {
@@ -110,8 +118,8 @@ private:
   std::array<float, PAST> past_{};
   size_t at_ = PAST;
   Noise noise_{31};
-  Filter weight_, chest_, roar_, tear_, jitter_, growl_, scream_, wall_, wall2_, canopy_, deep_, mid_, crackle_, gust_, air_, rush_, buffet_;
-  Leveler even_, even2_;
+  Filter weight_, chest_, roar_, tear_, jitter_, growl_, scream_, wall_, wall2_, deep_, mid_, crackle_, gust_, air_, rush_, body_, buffet_;
+  Leveler even_, even2_, even3_, even4_;
   Tone whine_, over_;
 };
 

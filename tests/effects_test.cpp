@@ -150,8 +150,11 @@ int main(int argc, char** argv) {
   d.channel(0, pc::Effects::WIND);  // the engine is off
   d.game(SPEED, 1600);
   const double slow_wind = d.play(4);
+  const double murmur = d.bright();
   d.game(SPEED, 5600);
   check(slow_wind > 10 && d.play(4) > 5 * slow_wind, "the wind does not follow the speed");
+  check(d.bright() > 1.5 * murmur, "the wind does not get brighter with speed");
+  check(d.unsteady() < .05, "the wind goes up and down by " + std::to_string(d.unsteady()));
   d.game(SPEED, 0);
   check(d.play(4) < slow_wind, "there is wind without speed");
   d.channel(0, 0);
