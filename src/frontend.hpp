@@ -69,6 +69,7 @@ private:
   // between two frames would be different.
   bool present(double later = 0);
   bool draw_gl(double later);
+  void leave_vr();
   bool draw_vr(double later, bool& rendered);
   const Motion& update_motion(bool on, double later);  // for this picture
   // The logical picture. With the menu closed it is the emulated screen.

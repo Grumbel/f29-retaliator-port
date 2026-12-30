@@ -395,10 +395,24 @@ const Motion& Frontend::update_motion(bool on, double later) {
   return motion_;
 }
 
+// The runtime has ended or wants the headset back: the game goes on in the window.
+void Frontend::leave_vr() {
+  fprintf(stderr, "f29rx: vr: the runtime has ended\n");
+  vr_.shutdown();
+  vr_on_ = false;
+  if (!opt_.fast) gl_->set_vsync(true);
+  apply_settings();
+  menu_.close();
+  open_menu();
+}
+
 bool Frontend::draw_vr(double later, bool& rendered) {
   rendered = false;
-  if (vr_.exit_requested()) quit_ = true;
   const vr::Session::Step step = vr_.begin_frame(vr_head_);
+  if (vr_.exit_requested()) {
+    leave_vr();
+    return false;
+  }
   if (step == vr::Session::Step::Idle) return false;
   rendered = true;
   bool moving = false;
