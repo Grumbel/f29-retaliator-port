@@ -7,6 +7,8 @@
 // itself does not notice; only the speaker is not heard. See docs/game.md.
 #pragma once
 
+#include "pc/sound_tools.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -78,10 +80,12 @@ private:
   std::array<Loop, 5> loops_ = {{{WIND}, {ENGINE_OUTSIDE}, {ENGINE_INSIDE}, {AFTERBURNER}, {EJECT_ALARM}}};
   std::unique_ptr<Jet> jet_;
   JetState flight_;
+  Filter canopy_;          // between the cockpit and sounds from outside
+  float outside_ = 0;      // follows the view
   size_t quiet_ = 0;       // samples since the engine's channel fell silent
   double next_beep_ = 0;   // of the threat warning, in samples
   float volume_ = 0;       // follows the game's own switch
-  std::vector<float> sum_;
+  std::vector<float> sum_, far_;
 };
 
 }  // namespace pc

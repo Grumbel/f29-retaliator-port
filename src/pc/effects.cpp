@@ -31,16 +31,19 @@ constexpr const char* NAMES[Effects::COUNT] = {
 constexpr float LEVEL[Effects::COUNT] = {
   0, .08f, .22f, .16f, .20f, .10f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .22f, .16f, .14f, .14f, .20f, .42f,
   .35f, .50f, .22f, .22f, .22f, .22f, .35f, .30f, .75f, .85f, .25f, .24f};
-constexpr float JET_LEVEL = .26f;
+constexpr float JET_LEVEL = .22f;
 
 // Made while they play, unless the user has replaced them.
 bool jet(int effect) { return effect == Effects::ENGINE_OUTSIDE || effect == Effects::ENGINE_INSIDE || effect == Effects::AFTERBURNER; }
+
+// Happens outside of the plane, and is muffled in the cockpit.
+bool muffled(int effect) { return (effect >= 6 && effect <= 13) || (effect >= 19 && effect <= 21); }
 
 uint16_t word(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
 }  // namespace
 
-Effects::Effects(int sample_rate) : rate_(sample_rate) {}
+Effects::Effects(int sample_rate) : rate_(sample_rate), canopy_(float(sample_rate)) {}
 Effects::~Effects() = default;
 
 const char* Effects::name(int effect) { return NAMES[effect]; }
@@ -95,13 +98,14 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
   const uint8_t *engine = d + CHANNEL[0], *other = d + CHANNEL[1];
   auto loop = [this](int effect) -> Loop& { return *std::find_if(loops_.begin(), loops_.end(), [&](const Loop& l) { return l.effect == effect; }); };
 
+  const uint8_t* game = ram + (uint32_t(program) << 4);
+  flight_.outside = game[VIEW] >= 4;  // 0 to 3 look out of the cockpit
+
   // An explosion takes the engine's channel, which stays silent after it until the
   // next step of the game. The engine goes on here.
   const int playing = engine[PLAYING];
   quiet_ = playing ? 0 : quiet_ + frames;
   if (playing >= WIND && playing <= ENGINE_INSIDE) {
-    const uint8_t* game = ram + (uint32_t(program) << 4);
-    flight_.outside = playing == ENGINE_OUTSIDE;
     flight_.power = std::min(1.f, float(word(game + THROTTLE)) / 500);
     flight_.speed = std::min(1.5f, float(word(game + SPEED)) / 6400);
     flight_.load = std::abs(float(int8_t(game[LOAD])) / 10 - 1);
@@ -143,16 +147,21 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
 void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& audio, size_t frames) {
   follow(ram, program, frames);
   sum_.assign(frames, 0);
+  far_.assign(frames, 0);
   for (Voice& v : voices_) {
     const std::vector<float>& sound = sounds_[size_t(v.effect)];
+    std::vector<float>& to = muffled(v.effect) ? far_ : sum_;
     const size_t first = std::min(v.delay, frames), n = std::min(frames - first, sound.size() - v.at);
-    for (size_t i = 0; i < n; ++i) sum_[first + i] += LEVEL[v.effect] * v.gain * sound[v.at + i];
+    for (size_t i = 0; i < n; ++i) to[first + i] += LEVEL[v.effect] * v.gain * sound[v.at + i];
     v.at += n;
     v.delay -= first;
   }
   voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [this](const Voice& v) { return v.at >= sounds_[size_t(v.effect)].size(); }), voices_.end());
 
-  for (float& out : sum_) out += JET_LEVEL * jet_->next(flight_);
+  for (size_t i = 0; i < frames; ++i) {
+    outside_ += ((flight_.outside ? 1.f : 0.f) - outside_) / (.05f * float(rate_));
+    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * jet_->next(flight_);
+  }
 
   const float slow = 1 - std::exp(-1.f / (.12f * float(rate_)));
   for (Loop& l : loops_) {

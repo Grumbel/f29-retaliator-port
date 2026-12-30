@@ -70,6 +70,22 @@ public:
     ram[(PROGRAM << 4) + at] = uint8_t(value);
     ram[(PROGRAM << 4) + at + 1] = uint8_t(value >> 8);
   }
+  // How much the loudness differs between fifths of a second, next to its mean.
+  double unsteady() const {
+    std::vector<double> parts;
+    constexpr size_t PART = 2 * RATE / 5;
+    for (size_t at = 0; at + PART <= last.size(); at += PART) parts.push_back(loudness({last.begin() + long(at), last.begin() + long(at + PART)}));
+    double mean = 0, square = 0;
+    for (double p : parts) mean += p / double(parts.size());
+    for (double p : parts) square += (p - mean) * (p - mean) / double(parts.size());
+    return std::sqrt(square) / mean;
+  }
+  // The part of the sound that is bright.
+  double bright() const {
+    std::vector<int16_t> steps;
+    for (size_t i = 2; i < last.size(); ++i) steps.push_back(int16_t((last[i] - last[i - 2]) / 2));
+    return loudness(steps) / loudness(last);
+  }
   // Loudness of the last half of these seconds.
   double play(double seconds) {
     std::vector<int16_t> all;
@@ -79,9 +95,11 @@ public:
       all.insert(all.end(), audio.begin(), audio.end());
     }
     all.erase(all.begin(), all.begin() + long(all.size() / 4 * 2));
+    last = all;
     return loudness(all);
   }
   std::vector<uint8_t> ram = std::vector<uint8_t>(1 << 20);
+  std::vector<int16_t> last;
   pc::Effects effects{RATE};
 };
 
@@ -95,13 +113,22 @@ int main(int argc, char** argv) {
   check(!pc::Effects::found(d.ram.data(), PROGRAM + 1), "a driver is found where there is none");
   check(d.play(1) == 0, "there is sound without an effect");
 
-  constexpr uint32_t THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, FLAGS = 0xFB3A;
+  constexpr uint32_t THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, FLAGS = 0xFB3A, VIEW = 0xA720;
   d.game(LOAD, 10);
   d.channel(0, pc::Effects::ENGINE_INSIDE);
   const double idle = d.play(4);
   d.game(THROTTLE, 500);
   const double full = d.play(4);
   check(idle > 100 && full > 1.3 * idle, "the engine does not follow the throttle");
+  d.play(20);
+  check(d.unsteady() < .05, "the engine goes up and down by " + std::to_string(d.unsteady()));
+  const double inside = d.bright();
+  d.game(VIEW, 4);
+  d.channel(0, pc::Effects::ENGINE_OUTSIDE);
+  d.play(4);
+  check(d.bright() > 3 * inside, "the cockpit does not muffle the engine");
+  d.game(VIEW, 0);
+  d.channel(0, pc::Effects::ENGINE_INSIDE);
   d.game(SPEED, 6400);
   const double fast = d.play(4);
   check(fast > 1.1 * full, "the air does not follow the speed");

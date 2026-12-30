@@ -46,6 +46,19 @@ private:
   float rate_, a_ = 0, b_ = 0, low_ = 0;
 };
 
+// Keeps noise equally loud, about 1: deep noise goes up and down by itself.
+class Leveler {
+public:
+  Leveler(float rate, float seconds) : step_(1 / (seconds * rate)) {}
+  float operator()(float x) {
+    power_ += (x * x - power_) * step_;
+    return x / std::sqrt(power_ + 1e-6f);
+  }
+
+private:
+  float step_, power_ = 0;
+};
+
 class Tone {
 public:
   explicit Tone(float rate) : rate_(rate) {}
