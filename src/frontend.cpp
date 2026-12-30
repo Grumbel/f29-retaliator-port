@@ -3,6 +3,7 @@
 
 #include "frontend.hpp"
 #include "pilot_card.hpp"
+#include "startup_report.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -220,6 +221,8 @@ bool Frontend::init() {
   if (opt_.vr) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return sdl_error("SDL_Init");
   if (!open_window()) return false;
+  report_video(win_);
+  if (ren_) report_renderer(ren_);
   if (opt_.vr) {
     if (!gl_) {
       fprintf(stderr, "f29rx: --vr requires OpenGL 3.3\n");
@@ -238,8 +241,12 @@ bool Frontend::init() {
   }
   const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, AUDIO_RATE};
   audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-  if (audio_) SDL_ResumeAudioStreamDevice(audio_);
-  else fprintf(stderr, "f29rx: no sound: %s\n", SDL_GetError());
+  if (audio_) {
+    SDL_ResumeAudioStreamDevice(audio_);
+    report_audio(SDL_GetAudioStreamDevice(audio_));
+  } else {
+    fprintf(stderr, "f29rx: no sound: %s\n", SDL_GetError());
+  }
   next_frame_ = SDL_GetTicksNS();
   return true;
 }
@@ -1087,7 +1094,9 @@ void Frontend::send_mouse() {
 void Frontend::pad_event(const SDL_Event& e) {
   switch (e.type) {
     case SDL_EVENT_GAMEPAD_ADDED:
-      if (!pad_) pad_ = SDL_OpenGamepad(e.gdevice.which);
+      if (pad_) break;
+      pad_ = SDL_OpenGamepad(e.gdevice.which);
+      report_gamepad(pad_);
       break;
     case SDL_EVENT_GAMEPAD_REMOVED: {
       if (!pad_ || e.gdevice.which != SDL_GetGamepadID(pad_)) break;
