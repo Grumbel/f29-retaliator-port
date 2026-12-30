@@ -64,6 +64,8 @@ the pilots. The port loads the program at $810:0 and answers its calls to BIOS a
 itself. It draws in mode $0D (320x200, 16 colours, three pages) and plays music on an
 AdLib card, which it finds by the card's timers: they must run at the right speed
 compared to accesses to the ports, or there is no sound.
+In flight it uses the speaker. After an effect that stays on with a count of 8, 149 kHz,
+which cannot be heard.
 
 - Any answer to the question about the manual is accepted in the version tested.
 - Main menu: 1 enrol, 2 theatre, 3 plane, 4 armament, 5 pilots, 6 Zulu alert,

@@ -25,8 +25,12 @@ void Pit::advance(int64_t ticks) {
   // The level is averaged over each sample, which keeps effects made of pulses.
   constexpr int LOUD = 3000;
   Channel& speaker = channels_[2];
+  // The game does not switch the speaker off but leaves it at 149 kHz. What no sample
+  // can hold would come back as a beep, so such a tone is silent.
+  const bool too_high = (control_ & 1) && speaker.mode == 3 && !speaker.terminal &&
+                        speaker.reload * uint64_t(sample_rate_) < 2 * uint64_t(FREQUENCY);
   for (int64_t i = 0; i < ticks; ++i) {
-    if (control_ & 2) audio_sum_ += speaker_high() ? LOUD : -LOUD;
+    if ((control_ & 2) && !too_high) audio_sum_ += speaker_high() ? LOUD : -LOUD;
     ++audio_ticks_;
     if (control_ & 1) {
       if (speaker.remaining > 1) --speaker.remaining;

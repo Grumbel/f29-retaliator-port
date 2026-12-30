@@ -190,6 +190,11 @@ if(BUILD_TESTING)
   target_link_libraries(floppy_test PRIVATE amiga)
   add_test(NAME floppy COMMAND floppy_test)
 
+  add_executable(pit_test tests/pit_test.cpp)
+  target_link_libraries(pit_test PRIVATE pc)
+  target_compile_options(pit_test PRIVATE -Wall -Wextra)
+  add_test(NAME pit COMMAND pit_test)
+
   add_executable(menu_test tests/menu_test.cpp)
   target_include_directories(menu_test PRIVATE src)
   target_compile_options(menu_test PRIVATE -Wall -Wextra)
