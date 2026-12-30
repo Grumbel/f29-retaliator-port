@@ -28,6 +28,7 @@ void NativeView::forget() {
   end_hud();
   for (Screen& s : screens_) s.address = 0;
   moving_ = false;
+  jolts_ = {};
 }
 
 bool NativeView::begin_hud(uint32_t screen) {

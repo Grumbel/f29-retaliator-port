@@ -61,12 +61,14 @@ public:
     ram[DRIVER + 0xE62] = 0xFF;
     effects.set_on(true);
   }
-  void channel(int n, int effect, uint16_t pitch = 0, uint8_t step = 0) {
+  void channel(int n, int effect, uint8_t step = 0) {
     uint8_t* c = &ram[DRIVER + (n ? 0xE43 : 0xE2A)];
     c[2] = uint8_t(effect);
     c[0xD] = step;
-    c[0x12] = uint8_t(pitch);
-    c[0x13] = uint8_t(pitch >> 8);
+  }
+  void game(uint32_t at, uint16_t value) {
+    ram[(PROGRAM << 4) + at] = uint8_t(value);
+    ram[(PROGRAM << 4) + at + 1] = uint8_t(value >> 8);
   }
   // Loudness of the last half of these seconds.
   double play(double seconds) {
@@ -93,11 +95,23 @@ int main(int argc, char** argv) {
   check(!pc::Effects::found(d.ram.data(), PROGRAM + 1), "a driver is found where there is none");
   check(d.play(1) == 0, "there is sound without an effect");
 
-  d.channel(0, pc::Effects::ENGINE_INSIDE, 8700);
-  const double idle = d.play(2);
-  d.channel(0, pc::Effects::ENGINE_INSIDE, 4700);
-  const double full = d.play(2);
+  constexpr uint32_t THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, FLAGS = 0xFB3A;
+  d.game(LOAD, 10);
+  d.channel(0, pc::Effects::ENGINE_INSIDE);
+  const double idle = d.play(4);
+  d.game(THROTTLE, 500);
+  const double full = d.play(4);
   check(idle > 100 && full > 1.3 * idle, "the engine does not follow the throttle");
+  d.game(SPEED, 6400);
+  const double fast = d.play(4);
+  check(fast > 1.1 * full, "the air does not follow the speed");
+  d.game(LOAD, 40);
+  check(d.play(4) > 1.05 * fast, "a hard turn is not heard");
+  d.game(LOAD, 10);
+  d.game(FLAGS, 2);
+  check(d.play(4) > 1.2 * fast, "the afterburner is not heard");
+  d.game(FLAGS, 0);
+  d.play(2);
   d.channel(0, 13);  // an explosion on the engine's channel
   d.channel(0, 0);
   check(d.play(.1) > .5 * full, "the engine stops for an explosion");
@@ -109,12 +123,15 @@ int main(int argc, char** argv) {
   d.effects.start(13, 100);
   check(d.play(1) > 300, "an explosion is not heard");
   check(d.play(6) == 0, "an explosion does not end");
-  d.channel(1, pc::Effects::THREAT, 0, 64);
+  d.channel(1, pc::Effects::THREAT, 64);
   check(d.play(1) > 100, "the threat warning is not heard");
   d.channel(1, 0);
   check(d.play(2) == 0, "the threat warning does not stop");
   d.effects.replace(13, std::vector<float>(100, .5f));
   d.effects.start(13, 0);
   check(d.play(.1) == 0, "a replacement is not used");
+  d.effects.replace(pc::Effects::ENGINE_INSIDE, std::vector<float>(4800, 0));
+  d.channel(0, pc::Effects::ENGINE_INSIDE);
+  check(d.play(1) == 0, "the engine goes on though it is replaced");
   return failures != 0;
 }

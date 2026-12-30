@@ -107,13 +107,19 @@ original resolution). HUD and menus stay as they are. Then there are more choice
   It fills the whole window, and a wider one shows more at the sides.
 - "Field of view" (with the 3D cockpit): 60 to 120 degrees, measured across a 16:9
   window. Below 90 the displays are partly out of view.
+- "G-forces and shaking" (with the 3D cockpit): hard turns press you into the seat,
+  acceleration pushes you back and braking throws you ahead. The cockpit shakes with
+  the afterburner, cannon, missile launches, near explosions, damage, a stall and
+  on the ground. In VR it is off at first, as it can make sick, and never turns the view.
 
 "Sound effects" (DOS version) chooses between the original ones on the PC speaker and
 new ones; the music stays. The engine is only heard after pressing Q twice: Q goes
-through effects without the engine, none, and all. To use other sounds, put WAV files
+through effects without the engine, none, and all. The new engine follows throttle,
+afterburner and airspeed, and the air gets louder with speed and in hard turns. To use other sounds, put WAV files
 into `$XDG_DATA_HOME/f29rx/sounds`, for example `cannon.wav`; the names are in
 `src/pc/effects.cpp`, and `build/effects_test DIRECTORY` writes the built-in ones.
-Files for the engines, the afterburner, the wind and `eject-alarm` are repeated.
+Files for the engines, the afterburner, the wind and `eject-alarm` are repeated; those
+for the engines are played faster with more throttle and speed.
 
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.

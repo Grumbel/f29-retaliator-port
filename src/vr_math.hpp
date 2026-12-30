@@ -188,7 +188,10 @@ inline void eye_projection(const EyeView& e, double out[9]) {
 // `fov` is the horizontal field of view of a 16:9 picture, in radians. A wider
 // picture shows more at the sides; one narrower than 4:3 as much as 4:3 does, and
 // more above and below.
-inline HeadView monitor_view(double yaw, double pitch, int width, int height, double fov) {
+// The head can be moved and turned against the seat: `pos` in metres to the left,
+// up and ahead, `tilt` in radians: nodding up, turning right, rolling clockwise.
+inline HeadView monitor_view(double yaw, double pitch, int width, int height, double fov,
+                             const std::array<double, 3>& pos = {}, const std::array<double, 3>& tilt = {}) {
   constexpr double MOST = 3.7;                // to the side; HeadView::tan_h ends at 4
   constexpr double BELOW = .26, FULL = .58;   // tangents; closer than FULL, BELOW shrinks too
   const double aspect = double(std::max(width, 1)) / std::max(height, 1);
@@ -197,11 +200,20 @@ inline HeadView monitor_view(double yaw, double pitch, int width, int height, do
   half = std::min(half, MOST / aspect);
   const double below = BELOW * std::min(half / FULL, 1.0), up = half - below, down = half + below;
   const double side = std::atan(half * aspect);
-  const math::Mat pose = math::from_angles(yaw, pitch, 0), poses[2] = {pose, pose};
+  const math::Mat pose = math::mul(math::from_angles(tilt[1], tilt[0], tilt[2]), math::from_angles(yaw, pitch, 0));
+  const math::Mat poses[2] = {pose, pose};
   const double edge[4] = {-side, side, std::atan(up), -std::atan(down)};
   const double fovs[2][4] = {{edge[0], edge[1], edge[2], edge[3]}, {edge[0], edge[1], edge[2], edge[3]}};
   const int sizes[2][2] = {{width, height}, {width, height}};
-  return math::head_view(poses, fovs, sizes, 0);
+  const double eyes[2][3] = {{-pos[0], pos[1], -pos[2]}, {-pos[0], pos[1], -pos[2]}};
+  return math::head_view(poses, fovs, sizes, 0, eyes);
+}
+
+// Moves both eyes against the seat: metres to the left, up and ahead.
+inline void shift(HeadView& head, const std::array<double, 3>& pos) {
+  for (EyeView& eye : head.eye)
+    for (size_t r = 0; r < 3; ++r)
+      for (size_t c = 0; c < 3; ++c) eye.pos[r] += float(double(head.head_from_seat[3 * r + c]) * pos[c]);
 }
 
 // A rectangle in the seat's space, in metres: top left, top right, bottom right,

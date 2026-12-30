@@ -70,6 +70,7 @@ private:
   bool present(double later = 0);
   bool draw_gl(double later);
   bool draw_vr(double later, bool& rendered);
+  const Motion& update_motion(bool on, double later);  // for this picture
   // The logical picture. With the menu closed it is the emulated screen.
   // With the menu open the screen sits at the top and the card uses the rest.
   pilot_card::Frame picture_frame() const;
@@ -164,6 +165,7 @@ private:
   // Looking around in the 3D cockpit, degrees to the right and up. It goes back
   // to ahead when the button is let go.
   float look_[2] = {}, look_stick_[2] = {};
+  Motion motion_;  // of the head in the 3D cockpit
   bool cockpit_shown_ = false, look_mouse_ = false, look_pad_ = false, look_fixed_ = false;
   Uint64 look_at_ = 0;  // ns, of the last update
   SDL_AudioStream* audio_ = nullptr;

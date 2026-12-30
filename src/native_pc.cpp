@@ -6,10 +6,12 @@
 // format. They are written to an image of the Amiga's memory (AmigaImage), so
 // that all that reads scenes there works with both. See docs/rendering.md.
 #include "native_view.hpp"
+#include "pc/effects.hpp"
 #include "pc/machine.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -525,11 +527,33 @@ public:
       if (!begin_hud(page)) return;
       hud_page_ = page;
       m.watch_video(true);
+    } else if (address == pc::Effects::routine(m.program_segment()) && pc::Effects::found(m.memory(), m.program_segment())) {
+      const int effect = m.cpu.r[x86::AX] & 0xFF;
+      // Explosions, far to near in steps of 64 units; the plane's own shells hit
+      // the ground some steps ahead.
+      if (effect >= 6 && effect <= 13) jolts_.add(.8f * std::pow(.45f, float(13 - effect)));
+      else if (effect == 19) jolts_.cannon = true;
+      else if (effect == 21) jolts_.add(.35f);  // a missile leaves
+      else if (effect == 26) jolts_.add(.6f);   // touchdown
+      else if (effect == 28 || effect == 29) jolts_.add(1);
     } else if (address == program + PAGE_FLIP && code(PAGE_FLIP) == 0x80EF) {
       stop_hud_watch();
       // The new start address, about to be written to the CRTC.
       show(0xA0000 + (m.cpu.r[x86::AX] & 0xFF00u));
     }
+  }
+
+  Flight flight() const override {
+    const uint8_t* program = m_.memory() + (uint32_t(m_.program_segment()) << 4);
+    const auto word = [&](uint32_t at) { return uint16_t(program[at] | program[at + 1] << 8); };
+    Flight f;
+    f.g = float(int8_t(program[0xAB64])) / 10;
+    f.speed = float(word(0xAE68)) / 8;
+    f.burner = program[0xFB3A] & 2;
+    f.ground = program[0xFB3A] & 0x10;
+    f.stall = program[0xAF81] & 8;
+    f.damaged = program[0xFB3B] & 0xA0;
+    return f;
   }
 
   void video_write(uint32_t at, uint8_t bits) override {
@@ -558,6 +582,7 @@ private:
 
   void hook() {
     for (uint32_t at : {AFTER_TREE, HUD_START, PAGE_FLIP}) m_.hook((uint32_t(m_.program_segment()) << 4) + at);
+    m_.hook(pc::Effects::routine(m_.program_segment()));
   }
   void stop_hud_watch() {
     if (!hud_page_) return;

@@ -33,6 +33,9 @@ The keys, the joystick and the mouse are listed in [controls.md](controls.md).
   Nothing measures time, so a faster processor makes the game faster
 - $13112.w: throttle, 0 to 500; $11ae8: afterburner
 - $11abe.w: view, 0 is the cockpit
+- $13128.w: load in tenths of a g; $13142.w: airspeed in knots; $13136.w: stall
+- $2b50e plays sound d0 on channel d1: 1 switch, 2 cannon, 3 explosion, 4 missile
+  launched, 5 threat. $24be2 starts an explosion at d1, d2, d3
 - $11b00.w: weapon, $11b02: which there are, $11b18 chaff, $11b1a flares
 - $200aa.l: locked target; $119c8: position of the plane
 
@@ -90,10 +93,12 @@ number of the effect, +0D speed, +12 pitch. The effects are at [0E77], 24 bytes 
 What 4, 6 to 12, 18 and 22 to 26 are is known from the code only.
 Q goes from effects without the engine, as the game starts, to none, to all.
 `src/pc/effects.*` watches $5C62:0C92 and plays the new effects of `src/pc/synth.cpp`.
+The number of an explosion is 13 less its distance / 64; small ones count as farther away.
 
 - Any answer to the question about the manual is accepted in the version tested.
 - Main menu: 1 enrol, 2 theatre, 3 plane, 4 armament, 5 pilots, 6 Zulu alert,
   7 mission control, 8 head to head, Escape saves the log and quits.
 - Both planes have the same cockpit; [edc5] is 0 for the F-22 and 4 for the F-29.
 - [b43a] throttle, 0 to 500; [fb3a] bit 1 afterburner; [ff7d], [ff7e], [ff7f] bit 1
-  brakes, flaps, gear; [4e82], [51b3] pitch and roll of the stick; [f895] time.
+  brakes, flaps, gear; [ae68] airspeed in 1/8 knots; [ab64] load in tenths of a g (byte);
+  [fb3a] bit $10 on the ground; [af81] bit 8 stall; [fb3b] bits $a0 damage; [4e82], [51b3] pitch and roll of the stick; [f895] time.

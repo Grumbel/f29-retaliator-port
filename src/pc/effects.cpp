@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Playing the new sound effects; synth.cpp makes them.
-#include "pc/effects.hpp"
+#include "pc/jet.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,9 +14,10 @@ namespace {
 
 // Offsets in the segment of the driver. A channel has 25 bytes.
 constexpr uint32_t CHANNEL[2] = {0xE2A, 0xE43}, SWITCH = 0xE62;
-constexpr uint32_t PLAYING = 2, STEP = 0xD, PITCH = 0x12;  // in a channel
-constexpr uint32_t FLAGS = 0xFB3A;                         // in the segment of the program
-constexpr double TICKS = 505;                              // of the driver, per second
+constexpr uint32_t PLAYING = 2, STEP = 0xD;  // in a channel
+// In the segment of the program.
+constexpr uint32_t FLAGS = 0xFB3A, THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, VIEW = 0xA720;
+constexpr double TICKS = 505;  // of the driver, per second
 constexpr size_t MOST_VOICES = 16;
 
 constexpr const char* NAMES[Effects::COUNT] = {
@@ -30,10 +31,17 @@ constexpr const char* NAMES[Effects::COUNT] = {
 constexpr float LEVEL[Effects::COUNT] = {
   0, .10f, .22f, .16f, .20f, .10f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .22f, .16f, .14f, .14f, .20f, .42f,
   .35f, .50f, .22f, .22f, .22f, .22f, .35f, .30f, .75f, .85f, .25f, .24f};
+constexpr float JET_LEVEL = .26f;
+
+// Made while they play, unless the user has replaced them.
+bool jet(int effect) { return effect == Effects::ENGINE_OUTSIDE || effect == Effects::ENGINE_INSIDE || effect == Effects::AFTERBURNER; }
 
 uint16_t word(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
 }  // namespace
+
+Effects::Effects(int sample_rate) : rate_(sample_rate) {}
+Effects::~Effects() = default;
 
 const char* Effects::name(int effect) { return NAMES[effect]; }
 
@@ -47,18 +55,21 @@ void Effects::set_on(bool on) {
   forget();
   if (!on) return;
   for (int i = 1; i < COUNT; ++i)
-    if (sounds_[size_t(i)].empty()) sounds_[size_t(i)] = synthesize(i, rate_);
+    if (sounds_[size_t(i)].empty() && !jet(i)) sounds_[size_t(i)] = synthesize(i, rate_);
 }
 
 void Effects::replace(int effect, std::vector<float> samples) {
   if (effect < 1 || effect >= COUNT || samples.empty()) return;
   forget();
   sounds_[size_t(effect)] = std::move(samples);
+  replaced_[size_t(effect)] = true;
 }
 
 void Effects::forget() {
   voices_.clear();
   for (Loop& l : loops_) l = {l.effect};
+  jet_ = std::make_unique<Jet>(rate_);
+  flight_ = {};
   quiet_ = 0;
   next_beep_ = 0;
   volume_ = 0;
@@ -89,20 +100,30 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
   const int playing = engine[PLAYING];
   quiet_ = playing ? 0 : quiet_ + frames;
   if (playing >= WIND && playing <= ENGINE_INSIDE) {
-    for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE}) loop(e).to_gain = e == playing;
-    float burner = 0;
-    if (playing != WIND) {
-      // The game sets the pitch by the throttle.
-      const bool inside = playing == ENGINE_INSIDE;
-      const float idle = inside ? 8700 : 3700, range = inside ? 4000 : 2000;
-      const float throttle = std::clamp((idle - float(word(engine + PITCH))) / range, 0.f, 1.f);
-      loop(playing).to_gain = .45f + .55f * throttle;
-      loop(playing).to_rate = .65f + .5f * throttle;
-      if (ram[(uint32_t(program) << 4) + FLAGS] & 2) burner = inside ? .7f : 1;
+    const uint8_t* game = ram + (uint32_t(program) << 4);
+    flight_.outside = playing == ENGINE_OUTSIDE;
+    flight_.power = std::min(1.f, float(word(game + THROTTLE)) / 500);
+    flight_.speed = std::min(1.5f, float(word(game + SPEED)) / 6400);
+    flight_.load = std::abs(float(int8_t(game[LOAD])) / 10 - 1);
+    const bool burner = playing != WIND && game[FLAGS] & 2;
+    flight_.engine = playing != WIND && !replaced_[size_t(playing)];
+    flight_.burner = burner && !replaced_[AFTERBURNER];
+
+    // Sounds that repeat are played faster instead.
+    for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE}) loop(e).to_gain = 0;
+    const bool parachute = game[VIEW] >= 0xC;
+    Loop& now = loop(playing);
+    if (playing == WIND) {
+      now.to_gain = parachute ? 1 : .4f + .6f * std::min(1.f, flight_.speed);
+      now.to_rate = parachute ? 1 : .7f + .6f * flight_.speed;
+    } else if (replaced_[size_t(playing)]) {
+      now.to_gain = .45f + .55f * flight_.power;
+      now.to_rate = .65f + .4f * flight_.power + .15f * flight_.speed;
     }
-    loop(AFTERBURNER).to_gain = burner;
+    loop(AFTERBURNER).to_gain = !burner || !replaced_[AFTERBURNER] ? 0 : flight_.outside ? 1 : .7f;
   } else if (quiet_ > size_t(rate_) / 4) {
     for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE, AFTERBURNER}) loop(e).to_gain = 0;
+    flight_.engine = flight_.burner = 0;
   }
   loop(EJECT_ALARM).to_gain = other[PLAYING] == EJECT_ALARM;
 
@@ -128,6 +149,8 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
     v.delay -= first;
   }
   voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [this](const Voice& v) { return v.at >= sounds_[size_t(v.effect)].size(); }), voices_.end());
+
+  for (float& out : sum_) out += JET_LEVEL * jet_->next(flight_);
 
   const float slow = 1 - std::exp(-1.f / (.12f * float(rate_)));
   for (Loop& l : loops_) {

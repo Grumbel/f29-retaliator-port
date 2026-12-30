@@ -81,11 +81,17 @@ stick) to look around.
   (`fov` in the settings) is that across 16:9 and sets the height of the picture; the
   width follows from the window, but is never less than that of 4:3. With the menu open
   the cockpit is only in the game's part of the picture.
+* **G-forces and shaking (`src/motion.hpp`):** `Motion` moves the head on springs,
+  from what `NativeView::flight` and `take_jolts` read from the game: load, speed,
+  afterburner, stall, and events like explosions. Its time is that of the emulated
+  machine. On a monitor (`motion` in the settings) it moves and turns the eye of
+  `monitor_view`; in VR (`vr_motion`, off by default) `vr::shift` only moves the
+  cockpit around the player, at half the strength.
 * **Menu:** `vr::facing_quad` places its panels (`Frontend::draw_vr_menu`).
 
 ## Testing without a headset
 
-* `ctest --test-dir build`: `vr_view` checks OpenXR/seat/F-29 camera math;
+* `ctest --test-dir build`: `motion` checks the movement of the head; `vr_view` checks OpenXR/seat/F-29 camera math;
   `vr_cockpit` checks panel coverage, RWR dome convexity, perpendicular/square
   instrument plates, lever travel and interpolation, and that the airframe has no
   open edges around the cockpit.

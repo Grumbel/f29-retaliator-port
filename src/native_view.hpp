@@ -8,10 +8,12 @@
 
 #include "computer.hpp"
 #include "did/frame.hpp"
+#include "motion.hpp"
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class NativeView {
@@ -50,6 +52,11 @@ public:
   // without those HUD pixels. Both 320x200 ARGB.
   const std::vector<uint32_t>& hud() const { return hud_; }
   const std::vector<uint32_t>& panel_overlay() const { return panel_overlay_; }
+  // The player's plane, what has happened to it since the last call, and whether the
+  // game goes on: it draws no new scenes while it is paused.
+  virtual Flight flight() const = 0;
+  Jolts take_jolts() { return std::exchange(jolts_, {}); }
+  bool flying() const { return moving_ && machine_.frame_count() - step_at_ < 25; }
   // Both, drawn with the CPU, as XRGB pixels at a multiple of 320x200. Null if
   // that is not possible.
   const std::vector<uint32_t>* picture(int scale);
@@ -73,6 +80,7 @@ protected:
   void hud_pixel(int x, int y);
   void show(uint32_t screen);
   bool on() const { return config_.on; }
+  Jolts jolts_;
 
 private:
   // What has been drawn to one of the game's screen buffers.

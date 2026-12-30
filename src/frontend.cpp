@@ -366,10 +366,12 @@ bool Frontend::draw_gl(double later) {
     gl_->begin(frame.w, frame.h, menu ? game : SDL_FRect{-1.f, -1.f, -1.f, -1.f});
   }
   const bool looking = update_look();
+  const bool moved = cockpit_shown_ && settings_.motion;
+  const Motion::Pose head = update_motion(moved, later).pose(settings_.motion);
   if (cockpit_shown_) {
     constexpr double DEGREE = 3.14159265358979323846 / 180;
     gl_->cockpit(*native_, vr::monitor_view(look_[0] * DEGREE, look_[1] * DEGREE, gl_->area_w(), gl_->area_h(),
-                                             settings_.fov * DEGREE));
+                                             settings_.fov * DEGREE, head.pos, {head.pitch, head.yaw, head.roll}));
   } else if (native) {
     gl_->scene(*native_);
     gl_->image(native_->overlay().data(), 320, FB_H, linear, true);
@@ -382,7 +384,15 @@ bool Frontend::draw_gl(double later) {
     const ui::Canvas& drawn = menu_.draw(help_.scale() * float(frame.game.h) / float(Menu::H));
     gl_->image(drawn.pixels().data(), drawn.w(), drawn.h(), true, true, menu_fraction(frame.game));
   }
-  return (native && native_->smooth()) || looking;
+  return (native && native_->smooth()) || looking || moved;
+}
+
+const Motion& Frontend::update_motion(bool on, double later) {
+  const Jolts jolts = native_->take_jolts();
+  if (on) motion_.update(native_->flight(), jolts, double(native_->frame().controls.right),
+                         (double(m_.frame_count()) + later) / m_.frames_per_second(), native_->flying());
+  else motion_.forget();
+  return motion_;
 }
 
 bool Frontend::draw_vr(double later, bool& rendered) {
@@ -404,6 +414,11 @@ bool Frontend::draw_vr(double later, bool& rendered) {
       gl_->vr_set_image(0, m_.framebuffer().data(), FB_W, FB_H, GlView::Alpha::None);
     }
     if (menu) upload_vr_menu();
+    // The cockpit moves around the player, but the view never turns by itself.
+    const bool moved = has_panel && settings_.vr_motion;
+    const Motion::Pose pose = update_motion(moved, later).pose(.5 * settings_.vr_motion);
+    const vr::HeadView head = vr_head_;  // of the menu, which stays in its place
+    if (moved) vr::shift(vr_head_, pose.pos);
     constexpr did::Viewport FLAT_VP{319, 199, 160, 100};
     for (int i = 0; i < 2; ++i) {
       const vr::EyeView& eye = vr_head_.eye[i];
@@ -424,10 +439,10 @@ bool Frontend::draw_vr(double later, bool& rendered) {
       } else {
         gl_->vr_screen_eye(0, eye, vr_head_.head_from_seat, FLAT_VP, 0.8f, false, 1.2f);
       }
-      if (menu) draw_vr_menu(eye);
+      if (menu) draw_vr_menu(head.eye[i]);
       vr_.end_eye(i);
     }
-    moving = native && native_->smooth();
+    moving = native && (native_->smooth() || moved);
   }
   vr_.end_frame();
   int w = 0, h = 0;
@@ -690,6 +705,8 @@ MenuPage Frontend::main_page() {
       add_parent(choice("  Cockpit", settings_.cockpit, {{0, "original"}, {1, "3D"}}));
       if (settings_.cockpit)
         page.items.push_back(choice("  Field of view", settings_.fov, {{60, "60 degrees"}, {70, "70 degrees"}, {80, "80 degrees"}, {90, "90 degrees"}, {100, "100 degrees"}, {110, "110 degrees"}, {120, "120 degrees"}}));
+      if (settings_.cockpit)
+        page.items.push_back(choice("  G-forces and shaking", settings_.motion, {{0, "off"}, {1, "normal"}, {2, "strong"}}));
     }
   }
   if (vr_on_) {
@@ -713,6 +730,7 @@ MenuPage Frontend::main_page() {
           vr_cockpit_distance_ = VR_COCKPIT_DISTANCES[(i + step + n) % n];
         },
     });
+    page.items.push_back(choice("  G-forces and shaking", settings_.vr_motion, {{0, "off"}, {1, "gentle"}, {2, "normal"}}));
     page.items.push_back({
         .text = "VR eye distance",
         .value = [this] {

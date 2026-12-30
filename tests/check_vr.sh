@@ -99,6 +99,24 @@ cat > "$tmp/monitor.txt" <<EOF
 EOF
 timeout 120 "$f29" --fast --no-save --size 1024x600 --script "$tmp/monitor.txt" "$disk" > "$tmp/monitor.log" 2>&1 & pids+=($!)
 
+# The head is pressed down in a turn, on a monitor and, if wanted, in VR.
+for motion in 0 2; do
+  cat > "$tmp/pull$motion.txt" <<EOF
+0 load $state
+0 set native 1
+0 set cockpit 1
+0 set motion $motion
+0 set vr_motion $motion
+1 joy d
+44 view $tmp/pull$motion.ppm
+45 ram $tmp/pull$motion.ram
+46 quit
+EOF
+  sed "s/pull$motion/vr_pull$motion/" "$tmp/pull$motion.txt" > "$tmp/vr_pull$motion.txt"
+  timeout 120 "$f29" --fast --no-save --size 1024x600 --script "$tmp/pull$motion.txt" "$disk" > "$tmp/pull$motion.log" 2>&1 & pids+=($!)
+  timeout 120 env F29_VR_SIM="0,0,0,90,640,64" "$f29" --vr --fast --no-save --script "$tmp/vr_pull$motion.txt" "$disk" > "$tmp/vr_pull$motion.log" 2>&1 & pids+=($!)
+done
+
 cat > "$tmp/wide.txt" <<EOF
 0 load $state
 0 set native 1
@@ -114,8 +132,9 @@ for pid in "${pids[@]}"; do wait "$pid" || { tail -n 3 "$tmp"/*.log >&2; exit 1;
 # VR rendering must not affect guest RAM at all.
 cmp "$tmp/ref.ram" "$tmp/vr.ram"
 cmp "$tmp/ref.ram" "$tmp/monitor.ram"
+for run in pull2 vr_pull0 vr_pull2; do cmp "$tmp/pull0.ram" "$tmp/$run.ram"; done
 
-python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" "$tmp/menu.ppm" "$tmp/monitor.ppm" "$tmp/monitor_down.ppm" "$tmp/wide.ppm" "$tmp/wide_120.ppm" <<'EOF'
+python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" "$tmp/menu.ppm" "$tmp/monitor.ppm" "$tmp/monitor_down.ppm" "$tmp/wide.ppm" "$tmp/wide_120.ppm" "$tmp"/{pull0,pull2,vr_pull0,vr_pull2}.ppm <<'EOF'
 import sys
 
 def ppm(path):
@@ -213,6 +232,19 @@ for x0 in (0, w - 40):
     assert n > 750, f"the wide window has a black border at {x0} ({n} px)"
 def greens(view): return sum(is_green(view(x, y)) for y in range(0, h, 2) for x in range(0, w, 2))
 assert 0 < greens(wide_120) < greens(wide) * .6, "the field of view does not change the picture"
+
+# 11. A load presses the head down: the displays go up in the picture. In VR the HUD stays.
+def top_of_displays(path):
+    w, h, view = ppm(path)
+    rows = [sum(is_green(view(x, y)) for x in range(0, min(w, 1024), 2)) for y in range(h // 3, h)]
+    return next(y for y, n in enumerate(rows) if n > 5)
+still, pulled, vr_still, vr_pulled = sys.argv[14:18]
+assert top_of_displays(pulled) < top_of_displays(still) - 15, "a load does not press the head down"
+assert top_of_displays(vr_pulled) < top_of_displays(vr_still) - 3, "a load does not move the cockpit in VR"
+_, _, a = ppm(vr_still)
+_, _, b = ppm(vr_pulled)
+hud = [(x, y) for y in range(255, 320) for x in range(220, 420) if is_white(a(x, y))]
+assert len(hud) > 50 and all(is_white(b(x, y)) for x, y in hud), "the load turns the view in VR"
 
 print(f"VR checks OK: HUD {len(hud_pts)} px at infinity (0 disparity), RWR disp {rwr_disp}px, "
       f"left MFD disp {left_mfd_disp}px, hybrid disp {hyb_disp}px, stick button x={cx_idle:.1f}->{cx_stick:.1f}")

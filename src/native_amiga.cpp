@@ -5,13 +5,20 @@
 #include "amiga/machine.hpp"
 #include "native_view.hpp"
 
+#include <cmath>
+
 namespace {
+
+constexpr double EXPLOSION_FELT = 75;  // how far; 4 feet each, as the HUD counts them
 
 constexpr uint32_t BEFORE_TREE = 0x8232;   // the scene is ready to be drawn
 constexpr uint32_t HUD_START = 0x162BE;    // HUD symbology inside $1624c
 constexpr uint32_t HUD_END = 0x8418;       // right after jsr $1624c returns
 constexpr uint32_t SWAP_BUFFERS = 0x8518;
 constexpr uint32_t DRAWN_SCREEN = 0x10FD4;
+constexpr uint32_t PLAY_SOUND = 0x2B50E;   // d0 is its number
+constexpr uint32_t EXPLODE = 0x24BE2;      // at d1, d2, d3
+constexpr uint32_t PLANE_AT = 0x119D6;     // three longs
 
 uint32_t rgb(uint16_t c) { return uint32_t((c & 0xF00) << 8 | (c & 0xF0) << 4 | (c & 0xF)) * 17; }
 
@@ -19,13 +26,23 @@ class AmigaView final : public NativeView, public amiga::Observer {
 public:
   explicit AmigaView(amiga::Machine& machine) : NativeView(machine), m_(machine) {
     m_.add_observer(this);
-    for (uint32_t at : {BEFORE_TREE, HUD_START, HUD_END, SWAP_BUFFERS}) m_.hook(this, at);
+    for (uint32_t at : {BEFORE_TREE, HUD_START, HUD_END, SWAP_BUFFERS, PLAY_SOUND, EXPLODE}) m_.hook(this, at);
   }
   ~AmigaView() override { stop_hud_watch(); }
 
   void forget() override {
     stop_hud_watch();
     NativeView::forget();
+  }
+  Flight flight() const override {
+    const auto word = [this](uint32_t at) { return int16_t(m_.read16(at)); };
+    Flight f;
+    f.g = float(word(0x13128)) / 10;
+    f.speed = float(word(0x13142));
+    f.burner = word(0x11AE8);
+    f.stall = word(0x13136);
+    f.ground = word(PLANE_AT + 4) >= -22;  // the HUD's altitude is 0 at -21
+    return f;
   }
   did::Guest guest() const override { return did::Guest(m_.ram, m_.ram_size); }
 
@@ -47,6 +64,18 @@ public:
     } else if (pc == SWAP_BUFFERS && m.read32(pc) == 0x20390001 && m.read16(pc + 4) == 0x0FD4) {
       stop_hud_watch();
       show(m.read32(DRAWN_SCREEN));
+    } else if (pc == PLAY_SOUND && m.read32(pc) == 0x610000AA) {
+      switch (m.cpu.d[0] & 0xFFFF) {
+        case 2: jolts_.cannon = true; break;
+        case 4: jolts_.add(.35f); break;  // a missile leaves
+      }
+    } else if (pc == EXPLODE && m.read32(pc) == 0x2F09227A) {
+      double square = 0;
+      for (uint32_t i = 0; i < 3; ++i) {
+        const double d = (double(int32_t(m.cpu.d[1 + i])) - double(int32_t(m.read32(PLANE_AT + 4 * i)))) / 65536;
+        square += d * d;
+      }
+      jolts_.add(float(.9 * std::exp(-std::sqrt(square) / EXPLOSION_FELT)));
     }
   }
 

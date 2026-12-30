@@ -17,6 +17,8 @@ struct Settings {
   int distance = 4;  // how far one can see in them, multiple of the original
   int cockpit = 0;   // with these, on a monitor: 0 = original picture, 1 = 3D cockpit
   int fov = 90;      // of the 3D cockpit on a monitor: degrees across a 16:9 window
+  int motion = 1;    // of the head in it: 0 = none, 1 = normal, 2 = strong
+  int vr_motion = 0;  // the same for VR, where it can make sick
   int filter = 0;    // picture: 0 = sharp pixels, 1 = smoothed
   int effects = 1;   // sounds of the DOS version: 0 = on the PC speaker, 1 = new ones
 
@@ -28,6 +30,8 @@ struct Settings {
     f("distance", distance, 1, 8);
     f("cockpit", cockpit, 0, 1);
     f("fov", fov, 60, 120);
+    f("motion", motion, 0, 2);
+    f("vr_motion", vr_motion, 0, 2);
     f("filter", filter, 0, 1);
     f("effects", effects, 0, 1);
   }

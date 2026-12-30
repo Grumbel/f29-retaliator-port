@@ -10,9 +10,22 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace pc {
+
+class Jet;
+
+// What the sound of the engine and of the air follows.
+struct JetState {
+  bool outside = false;  // the view
+  float engine = 0;      // how loud, 0 to 1
+  float power = 0;       // throttle, 0 to 1
+  float speed = 0;       // of the plane, 1 is 800 knots
+  float burner = 0;      // afterburner, 0 to 1
+  float load = 0;        // g more or less than 1
+};
 
 class Effects {
 public:
@@ -22,10 +35,12 @@ public:
   // Of the file with a replacement, without ".wav"; null for 0, which means silence.
   static const char* name(int effect);
   static bool loops(int effect);
-  // The new sound, -1 to 1. One that loops has no seam.
+  // The new sound, -1 to 1. One that loops has no seam. The engine and afterburner
+  // are an example at full throttle: they are made while they play, see jet.hpp.
   static std::vector<float> synthesize(int effect, int sample_rate);
 
-  explicit Effects(int sample_rate) : rate_(sample_rate) {}
+  explicit Effects(int sample_rate);
+  ~Effects();
 
   void set_on(bool on);
   bool on() const { return on_; }
@@ -57,8 +72,11 @@ private:
   int rate_;
   bool on_ = false;
   std::array<std::vector<float>, COUNT> sounds_;
+  std::array<bool, COUNT> replaced_{};
   std::vector<Voice> voices_;
   std::array<Loop, 5> loops_ = {{{WIND}, {ENGINE_OUTSIDE}, {ENGINE_INSIDE}, {AFTERBURNER}, {EJECT_ALARM}}};
+  std::unique_ptr<Jet> jet_;
+  JetState flight_;
   size_t quiet_ = 0;       // samples since the engine's channel fell silent
   double next_beep_ = 0;   // of the threat warning, in samples
   float volume_ = 0;       // follows the game's own switch

@@ -10,7 +10,7 @@ from the RoboCop 3 port, which has the same 3D engine.
 - `src/x86/` – 80286 interpreter; `build/x86_sst` runs the SingleStepTests 80286 suite.
 - `src/pc/` – the PC: `machine.*` (scheduler, ports, savestates: increase its `VERSION`),
   `services.*` (BIOS and DOS, answered by the host), `vga.*`, `pit.*`, `opl.*`;
-  `effects.*` and `synth.cpp` play new sound effects instead of the speaker's.
+  `effects.*` and `synth.cpp` play new sound effects instead of the speaker's; `jet.hpp` is the engine.
 - `src/amiga/machine.*` – scheduler (one scanline at a time), interrupts, bus,
   registers, keyboard, disk DMA, boot stub; `display.cpp`, `blitter.cpp`,
   `paula.cpp`, `cia.*`, `floppy.*` – the chips.
@@ -23,6 +23,7 @@ from the RoboCop 3 port, which has the same 3D engine.
 - `src/error_window.*`, `src/error_page.hpp` – window that says why the port cannot start.
 - `src/vr*.hpp`, `src/vr.cpp` – OpenXR and the 3D cockpit, also used on a monitor;
   `docs/vr.md`, `tests/check_vr.sh DISK`.
+- `src/motion.hpp` – g-forces and shaking in the 3D cockpit.
 - `src/did/` – native drawing of the 3D scenes: `scene.hpp` reads them from the
   guest, `exact.*` is pixel-exact and the reference;
   `frame.*` (recorded scenes, interpolation, view distance) and `painter.*` draw at

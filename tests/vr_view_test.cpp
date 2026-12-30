@@ -44,6 +44,18 @@ int main() {
     check(h.tan_h > 1.0f && h.tan_h < 1.1f && h.tan_v > 1.0f && h.tan_v < 1.1f, "90-degree frustum");
     check(near(h.eye[0].tan_left, -1) && near(h.eye[0].tan_up, 1) && h.eye[0].width == 1000, "eye fov copied");
   }
+  {  // On a monitor, the head can move and nod against the seat, wherever it looks.
+    const HeadView still = monitor_view(90 * deg, 0, 1600, 900, 90 * deg);
+    const HeadView moved = monitor_view(90 * deg, 0, 1600, 900, 90 * deg, {0, -.05, -.02});
+    check(still.head_from_seat == moved.head_from_seat, "moving does not turn");
+    // Looking right, what is back in the seat's space is to the right of the head.
+    check(near(moved.eye[0].pos[0], -.02) && near(moved.eye[0].pos[1], -.05) && near(moved.eye[0].pos[2], 0), "eye moved in the seat's space");
+    HeadView shifted = still;
+    shift(shifted, {0, -.05, -.02});
+    check(near(shifted.eye[0].pos[0], -.02) && near(shifted.eye[1].pos[1], -.05), "shift() is the same");
+    to_head(monitor_view(0, 0, 1600, 900, 90 * deg, {}, {-10 * deg, 0, 0}), ahead, v);
+    check(near(v[1], std::sin(10 * deg)), "nodding down raises what is ahead");
+  }
   {  // Head turned 90 degrees right: seat forward is to head's left (+x in seat, -x in F-29 camera).
     const Mat p = math::from_angles(90 * deg, 0, 0);
     const Mat pose[2] = {p, p};

@@ -3,7 +3,7 @@
 
 // The new sound effects, made of filtered noise and a few tones. They are the
 // same at each start.
-#include "pc/effects.hpp"
+#include "pc/jet.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,55 +11,6 @@
 namespace pc {
 
 namespace {
-
-constexpr float TAU = 6.2831853f;
-
-class Noise {
-public:
-  explicit Noise(uint32_t seed) : state_(seed * 2654435761u | 1) {}
-  float operator()() {
-    state_ ^= state_ << 13;
-    state_ ^= state_ >> 17;
-    state_ ^= state_ << 5;
-    return float(int32_t(state_)) / 2147483648.f;
-  }
-
-private:
-  uint32_t state_;
-};
-
-// State variable filter; its frequency may change with every sample.
-class Filter {
-public:
-  explicit Filter(float rate) : rate_(rate) {}
-  float low(float x, float hz, float q = .7f) { run(x, hz, q); return low_; }
-  float high(float x, float hz, float q = .7f) { return x - run(x, hz, q) / q - low_; }
-  float band(float x, float hz, float q) { return run(x, hz, q) / q; }  // 1 at `hz`
-
-private:
-  float run(float x, float hz, float q) {
-    const float g = std::tan(TAU / 2 * std::min(hz, rate_ * .45f) / rate_);
-    const float v1 = (a_ + g * (x - b_)) / (1 + g * (g + 1 / q));
-    low_ = b_ + g * v1;
-    a_ = 2 * v1 - a_;
-    b_ = 2 * low_ - b_;
-    return v1;
-  }
-  float rate_, a_ = 0, b_ = 0, low_ = 0;
-};
-
-class Tone {
-public:
-  explicit Tone(float rate) : rate_(rate) {}
-  float operator()(float hz) {
-    phase_ += hz / rate_;
-    phase_ -= std::floor(phase_);
-    return std::sin(TAU * phase_);
-  }
-
-private:
-  float rate_, phase_ = 0;
-};
 
 // 1 until `t` is 0, and then down.
 float decay(float t, float seconds) { return t < 0 ? 1 : std::exp(-t / seconds); }
@@ -79,9 +30,9 @@ public:
   std::vector<float> make() {
     switch (effect_) {
       case Effects::WIND: return wind();
-      case Effects::ENGINE_OUTSIDE: return engine(true);
-      case Effects::ENGINE_INSIDE: return engine(false);
-      case Effects::AFTERBURNER: return afterburner();
+      case Effects::ENGINE_OUTSIDE: return jet({.outside = true, .engine = 1, .power = 1, .speed = .7f});
+      case Effects::ENGINE_INSIDE: return jet({.engine = 1, .power = 1, .speed = .7f});
+      case Effects::AFTERBURNER: return jet({.burner = 1});
       case Effects::EJECT_ALARM: return eject_alarm();
       case Effects::THREAT: return notes({{1650, 0}}, .05f, .02f);
       case 5: return notes({{880, 0}}, .09f, .05f);
@@ -225,30 +176,10 @@ private:
     }, [](float) { return 0.f; });
   }
 
-  // At full throttle; it is played slower for less.
-  std::vector<float> engine(bool outside) {
-    constexpr float LONG = 4;
-    Filter rumble(rate_), roar(rate_), hiss(rate_);
-    return loop(LONG, [&](float t) {
-      const float x = noise_(), flutter = 1 + .12f * std::sin(TAU * 7 * t) + .08f * std::sin(TAU * 11 * t);
-      return flutter * 3.2f * rumble.low(x, outside ? 170 : 120, .9f) + roar.band(x, outside ? 620 : 330, .6f) * (outside ? 1.1f : .8f) +
-             (outside ? .35f : .06f) * hiss.high(x, 2600);
-    }, [&](float t) {
-      // The whine of the turbine: whole numbers of periods in the loop.
-      const float level = outside ? .08f : .03f, beat = .6f * std::sin(TAU * t / LONG);
-      return level * (std::sin(TAU * 1480 * t + beat) + .6f * std::sin(TAU * 1493 * t) + .4f * std::sin(TAU * 2960 * t + 2 * beat)) +
-             (outside ? .1f : .16f) * std::sin(TAU * 74 * t);
-    });
-  }
-
-  std::vector<float> afterburner() {
-    constexpr float LONG = 4;
-    Filter low(rate_), mid(rate_), crackle(rate_), slow(rate_);
-    return loop(LONG, [&](float) {
-      const float x = noise_();
-      const float v = 4 * low.low(x, 95, 1) * (1 + 2 * slow.low(noise_(), 25)) + 1.1f * mid.band(x, 480, .6f);
-      return std::tanh(1.6f * v) + .25f * std::max(0.f, crackle.band(noise_(), 1500, .8f) - .5f);
-    }, [](float) { return 0.f; });
+  std::vector<float> jet(const JetState& state) {
+    Jet jet{int(rate_)};
+    jet.settle(state);
+    return loop(4, [&](float) { return jet.next(state); }, [](float) { return 0.f; });
   }
 
   // A horn in the cockpit, and the wind around a plane out of control.
