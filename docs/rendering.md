@@ -414,8 +414,8 @@ and 2×2 up to $200.
 
 These dots are 2000 feet apart and below fields and roads. `specks.hpp` adds many more
 to native scenes: five grids with one speck at a random but fixed place in each cell,
-from 48 to 2000 feet wide. Each reaches 14 cells far and fades out at its own height,
-the last at 7000 feet. They are drawn at the end, where the shape in front lies on the
+from 68 to 2600 feet wide. Each reaches 12 cells far, its specks shrink on the way
+there, and it fades out at its own height, the last at 7000 feet. They are drawn at the end, where the shape in front lies on the
 ground: `Painter::on_ground()` tells that `Smooth`, which keeps it for each pixel, and
 OpenGL, which writes it to the depth buffer. On water, which is what is blue on the
 ground, they are white.

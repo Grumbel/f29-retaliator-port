@@ -11,7 +11,7 @@ namespace did {
 namespace {
 constexpr double NEAR = 16;
 // Of specks, in pixels of the original.
-constexpr double SMALLEST = .55, LARGEST = 1.5;
+constexpr double SMALLEST = .3, LARGEST = 1.7;
 }  // namespace
 
 // The original's whole coordinates are the centers of its pixels.
@@ -75,7 +75,7 @@ void Painter::speck(Position p, Position a, Position b, double shade) {
     const double size = 2 * std::hypot(d.x / proj_.pixel_x, d.y / proj_.pixel_y);
     if (size < 1e-9) return Point{0, 0};
     const double wanted = std::clamp(size, SMALLEST, LARGEST);
-    shade *= std::clamp(size / wanted, .7, 1.0);
+    shade *= std::clamp(size / wanted, .6, 1.0);
     return Point{d.x * wanted / size, d.y * wanted / size};
   };
   const Point u = half(a), v = half(b);

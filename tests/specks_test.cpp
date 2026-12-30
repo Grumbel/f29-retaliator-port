@@ -40,7 +40,7 @@ int count(double height) {
 
 int main() {
   const auto here = around(-3000, 700, -3000, 700);
-  check(here.size() > 30, "there are hardly any specks");
+  check(here.size() > 15, "there are hardly any specks");
   check(here == around(-3000, 700, -3021.3, 733.7), "specks move with the camera");
   check(count(20) > count(400) && count(400) > count(1500) && count(1500) > 0, "they do not get fewer with height");
   check(count(1800) == 0 && count(-5) == 0, "there are some far up, or from below the ground");

@@ -17,8 +17,8 @@ namespace did {
 // grids of several sizes. Each reaches as far as its cells are not too small on the
 // screen, and disappears at its own height, so that there are fewer and fewer.
 struct SpeckGrid { double cell, size, height; };  // in units of the world, 4 feet
-constexpr SpeckGrid SPECKS[] = {{12, .5, 100}, {32, 1.2, 270}, {80, 3, 680}, {200, 8, 1300}, {500, 18, 1750}};
-constexpr int SPECK_REACH = 14;  // cells in each direction
+constexpr SpeckGrid SPECKS[] = {{17, .9, 100}, {44, 2, 270}, {110, 4.5, 680}, {270, 10, 1300}, {660, 22, 1750}};
+constexpr int SPECK_REACH = 12;  // cells in each direction
 
 // Rivers and the sea are the only blue ground, in all theatres. XRGB.
 constexpr bool is_water(uint32_t c) {
@@ -57,11 +57,12 @@ template <class F> void each_speck(double camera_x, double camera_z, double heig
         const uint32_t h = speck_hash(int32_t(first_x) + j, int32_t(first_z) + i, number);
         const double x = (first_x + j + (h & 255) / 256.0) * grid.cell - camera_x;
         const double z = (first_z + i + (h >> 8 & 255) / 256.0) * grid.cell - camera_z;
-        const double near = fade_out(std::hypot(x, z), .6 * reach, .95 * reach);
+        // They also shrink on the way to the end of their grid, instead of only getting pale.
+        const double near = fade_out(std::hypot(x, z), .3 * reach, .95 * reach);
         if (near <= 0) continue;
         const double vary = (h >> 16 & 255) / 255.0;
-        const double shade = strength * near * (.6 + .4 * vary);
-        f(x, z, grid.size * (.7 + .8 * vary), h >> 24 & 1 ? .28 * shade : -.35 * shade);
+        const double shade = strength * std::min(1.0, 4 * near) * (.6 + .4 * vary);
+        f(x, z, grid.size * (.7 + .8 * vary) * near, h >> 24 & 1 ? .28 * shade : -.35 * shade);
       }
   }
 }
