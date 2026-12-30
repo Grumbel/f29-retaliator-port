@@ -18,6 +18,7 @@ struct Settings {
   int smooth = 1;    // these move between the steps of the game
   int distance = 4;  // how far one can see in them, multiple of the original
   int specks = 1;    // on the ground in them, to see how fast one flies
+  int haze = 1;      // aerial perspective in them: distant objects take on the sky's colour
   int cockpit = 1;   // with these, on a monitor: 0 = original picture, 1 = 3D cockpit
   int fov = 90;      // of the 3D cockpit on a monitor: degrees across a 16:9 window
   int motion = 1;    // of the head in it: 0 = none, 1 = normal, 2 = strong
@@ -35,6 +36,7 @@ struct Settings {
     f("smooth", smooth, 0, 1);
     f("distance", distance, 1, 8);
     f("specks", specks, 0, 1);
+    f("haze", haze, 0, 1);
     f("cockpit", cockpit, 0, 1);
     f("fov", fov, 60, 120);
     f("motion", motion, 0, 2);

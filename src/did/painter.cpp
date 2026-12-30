@@ -19,13 +19,14 @@ Point Painter::project(const Position& p) const {
   return {proj_.cx + proj_.fx * p.x / p.z, proj_.cy + proj_.fy * p.y / p.z};
 }
 
-void Painter::rectangle(double x0, double y0, double x1, double y1, int style) {
+void Painter::rectangle(double x0, double y0, double x1, double y1, int style, Position at) {
   points_ = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+  positions_.assign(4, at);
   fill(points_, style);
 }
 
-void Painter::square(Point c, double size_x, double size_y, int style) {
-  rectangle(c.x - size_x / 2, c.y - size_y / 2, c.x + size_x / 2, c.y + size_y / 2, style);
+void Painter::square(Point c, double size_x, double size_y, int style, Position at) {
+  rectangle(c.x - size_x / 2, c.y - size_y / 2, c.x + size_x / 2, c.y + size_y / 2, style, at);
 }
 
 // Whether it has no height above the ground, or hardly any.
@@ -39,7 +40,8 @@ void Painter::sky(Position down, double height) {
   height_ = height;
   on_ground_ = false;
   const double w = proj_.width, h = proj_.height;
-  rectangle(0, 0, w, h, SKY);
+  surface_ = Surface::Sky;
+  rectangle(0, 0, w, h, SKY, {});
   // The part of the view where the ray through a pixel goes down.
   const Point corner[4] = {{0, 0}, {w, 0}, {w, h}, {0, h}};
   double depth[4];
@@ -54,15 +56,17 @@ void Painter::sky(Position down, double height) {
       points_.push_back({corner[i].x + t * (corner[j].x - corner[i].x), corner[i].y + t * (corner[j].y - corner[i].y)});
     }
   }
+  surface_ = Surface::Ground;
   on_ground_ = true;
   if (points_.size() >= 3) fill(points_, GROUND);
   on_ground_ = false;
+  surface_ = Surface::Plain;
 }
 
 void Painter::dot(Position p, int colour) {
   if (p.z < NEAR) return;
   const double s = p.z <= 0x400 ? 2.0 : 1.0;
-  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour);
+  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour, p);
 }
 
 void Painter::speck(Position p, Position a, Position b, double shade) {
@@ -81,6 +85,7 @@ void Painter::speck(Position p, Position a, Position b, double shade) {
   const Point u = half(a), v = half(b);
   points_ = {{c.x - u.x - v.x, c.y - u.y - v.y}, {c.x + u.x - v.x, c.y + u.y - v.y},
              {c.x + u.x + v.x, c.y + u.y + v.y}, {c.x - u.x + v.x, c.y - u.y + v.y}};
+  positions_.assign(4, p);
   mark(points_, shade);
 }
 
@@ -95,12 +100,18 @@ bool Painter::turned_away(const int* v) const {
 void Painter::polygon(int style, const int* vertices, int n) {
   if (turned_away(vertices)) return;
   points_.clear();
+  positions_.clear();
   for (int i = 0; i < n; ++i) {
     const Position &a = camera_[size_t(vertices[i])], &b = camera_[size_t(vertices[(i + 1) % n])];
-    if (a.z >= NEAR) points_.push_back(project(a));
+    if (a.z >= NEAR) {
+      points_.push_back(project(a));
+      positions_.push_back(a);
+    }
     if ((a.z >= NEAR) != (b.z >= NEAR)) {
       const double t = (NEAR - a.z) / (b.z - a.z);
-      points_.push_back(project({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), NEAR}));
+      const Position mid{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), NEAR};
+      points_.push_back(project(mid));
+      positions_.push_back(mid);
     }
   }
   on_ground_ = std::all_of(vertices, vertices + n, [this](int i) { return flat(camera_[size_t(i)]); });
@@ -123,6 +134,7 @@ void Painter::line(int colour, int ia, int ib) {
   const double half_w = 0.25 * std::max(proj_.pixel_x, proj_.pixel_y);
   const double nx = -(q.y - p.y) / length * half_w, ny = (q.x - p.x) / length * half_w;
   points_ = {{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}};
+  positions_ = {a, b, b, a};
   on_ground_ = flat(camera_[size_t(ia)]) && flat(camera_[size_t(ib)]);
   fill(points_, colour & 15);
   on_ground_ = false;
@@ -142,13 +154,14 @@ void Painter::circle(int style, int center, int32_t scale) {
     const double a = 2 * PI * i / CORNERS;
     points_.push_back({p.x + rx * std::cos(a), p.y + ry * std::sin(a)});
   }
+  positions_.assign(CORNERS, c);
   fill(points_, style);
 }
 
 void Painter::point(int colour, Position p, bool large) {
   if (p.z < NEAR) return;
   const double s = large ? 2.0 : 1.0;
-  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour & 15);
+  square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour & 15, p);
 }
 
 void Painter::sprite(const Guest& g, const Sprite& s, Position at) {
@@ -171,7 +184,7 @@ void Painter::sprite(const Guest& g, const Sprite& s, Position at) {
         }
       }
       if (colour == last) continue;
-      if (last >= 0) rectangle(left + start * sx, top + y * sy, left + x * sx, top + (y + 1) * sy, last);
+      if (last >= 0) rectangle(left + start * sx, top + y * sy, left + x * sx, top + (y + 1) * sy, last, at);
       start = x;
       last = colour;
     }

@@ -38,7 +38,7 @@ rm -rf "$out/log/saved"
   [ -s "$(ls "$out"/log/saved/dos-*.log 2>/dev/null)" ] || fail "the pilots' log was not saved" ) & pids+=($!)
 theatre() (
   { echo "0 load ../flight/menu.state"; echo "1 key 2"; echo "+200 key $1"; echo "+300 key 6"; echo "+500 key Space"
-    echo "+200 set native $2"; echo "+0 set smooth 0"; echo "+0 set specks 0"; echo "+0 set distance 1"; echo "+1 joy dr"; echo "+20 joy -"
+    echo "+200 set native $2"; echo "+0 set smooth 0"; echo "+0 set specks 0"; echo "+0 set haze 0"; echo "+0 set distance 1"; echo "+1 joy dr"; echo "+20 joy -"
     for view in F1 F5 F6; do
       echo "+1 key $view"; echo "+60 shot $view.ppm"; [ "$2" = 0 ] || echo "+0 view $view-native.ppm"
     done

@@ -424,6 +424,14 @@ $24cbe copies one of 8 pictures (table $24dfa: words, height, hot spot,
 offset) from the sheet at ($10ff0), with the mask $7d00 behind it. The size
 does not depend on the distance.
 
+Native scenes also have aerial perspective (`haze_amount()` in `painter.hpp`):
+distant shapes, specks and the ground blend toward the sky's colour by
+`1 - exp(-(distance / 18000)^1.6)` in camera units, so nearby terrain stays
+clear while the horizon fades smoothly into the sky. `Smooth` interpolates
+camera positions with perspective correction and stores the haze amount per
+pixel; OpenGL computes it in the scene fragment shader. The ground distance
+comes from the ray through each pixel against the ground plane.
+
 ### Mistakes of the original that `Exact` keeps
 
 * Small points of colours 3, 7 and 9 also clear planes in the other 15 pixels

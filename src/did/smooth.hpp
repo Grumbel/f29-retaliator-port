@@ -13,7 +13,7 @@ namespace did {
 
 class Smooth final : public Painter {
 public:
-  Smooth(const Viewport& viewport, int scale, bool specks = false);
+  Smooth(const Viewport& viewport, int scale, bool specks = false, bool haze = false);
 
   void fill(const std::vector<Point>& convex, int style) override;
   void mark(const std::vector<Point>& convex, double shade) override;
@@ -25,12 +25,15 @@ public:
   const std::vector<uint8_t>& pixels() const { return px_; }
   // -127 (black) to 127 (white) for each of them; empty without specks.
   const std::vector<int8_t>& shades() const { return shades_; }
+  // 0 (no tint) to 255 (sky colour) for each of them; empty without haze.
+  const std::vector<uint8_t>& haze() const { return haze_; }
 
 private:
   int scale_, width_, height_;
   std::vector<uint8_t> px_;
   std::vector<uint8_t> ground_;  // 1 where that is in front
   std::vector<int8_t> shades_;
+  std::vector<uint8_t> haze_;
 };
 
 }  // namespace did

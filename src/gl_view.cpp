@@ -56,16 +56,47 @@ uniform float flip_y;
 layout(location = 0) in vec2 position;
 layout(location = 1) in vec4 rgba;
 layout(location = 2) in float layer;
+layout(location = 3) in vec3 world;  // camera space; z == 0 for sky, z < 0 for ground plane
 flat out vec4 fill;
+flat out float kind;
+out vec3 at;
 void main() {
   fill = rgba;
   vec2 ndc = position / size * 2.0 - 1.0;
-  gl_Position = vec4(ndc.x, ndc.y * flip_y, layer, 1.0);
+  if (world.z > 0.0) {
+    kind = 0.0;
+    at = world;
+    gl_Position = vec4(ndc.x * world.z, ndc.y * flip_y * world.z, layer * world.z, world.z);
+  } else {
+    kind = world.z < 0.0 ? 2.0 : 1.0;
+    at = vec3(position, 0.0);
+    gl_Position = vec4(ndc.x, ndc.y * flip_y, layer, 1.0);
+  }
 })";
 constexpr const char* SCENE_FRAGMENT = F29_GLSL_FRAG R"(
+uniform vec4 haze;        // sky rgb, a = 1 when aerial perspective is on
+uniform vec4 ground;      // down vector (xyz), altitude * |down|^2 (w)
+uniform vec4 proj;        // cx, cy, fx, fy
+uniform vec2 haze_range;  // distance, power
 flat in vec4 fill;
+flat in float kind;
+in vec3 at;
 out vec4 colour;
-void main() { colour = fill; })";
+void main() {
+  colour = fill;
+  if (haze.a > 0.0 && kind != 1.0) {
+    float dist;
+    if (kind > 1.5) {
+      vec3 ray = vec3((at.xy - proj.xy) / proj.zw, 1.0);
+      float denom = dot(ray, ground.xyz);
+      dist = denom > 1e-6 ? ground.w / denom * length(ray) : 1e9;
+    } else {
+      dist = length(at);
+    }
+    float amount = dist > 0.0 ? 1.0 - exp(-pow(min(dist / haze_range.x, 10.0), haze_range.y)) : 0.0;
+    colour.rgb = mix(colour.rgb, haze.rgb, amount);
+  }
+})";
 
 constexpr const char* VR_IMAGE_VERTEX = F29_GLSL_VERT R"(
 layout(location = 0) in vec3 pos;
@@ -135,8 +166,9 @@ constexpr float LAND = -.5f, WATER = .5f;
 
 struct GlView::SceneVertex {
   float x, y;
-  float layer;    // LAND, WATER or neither (0), kept in the depth buffer for the specks
-  uint32_t abgr;  // R, G, B, A bytes in little-endian memory (GL_RGBA / ES 3.0 compatible)
+  float layer;       // LAND, WATER or neither (0), kept in the depth buffer for the specks
+  uint32_t abgr;     // R, G, B, A bytes in little-endian memory (GL_RGBA / ES 3.0 compatible)
+  float px, py, pz;  // camera-space position; pz == 0 for sky, pz < 0 for ground plane
 };
 
 namespace {
@@ -153,24 +185,39 @@ public:
     const uint32_t c = colours_[size_t(style)];
     const uint32_t abgr = (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16);
     const float layer = !on_ground() ? 0 : did::is_water(c) ? WATER : LAND;
-    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), layer, abgr}); };
+    const Surface surf = surface();
+    const auto& pos = positions();
+    auto add = [&](size_t i) {
+      const did::Point& q = p[i];
+      if (surf == Surface::Sky) vertices.push_back({float(q.x), float(q.y), layer, abgr, 0.f, 0.f, 0.f});
+      else if (surf == Surface::Ground) vertices.push_back({float(q.x), float(q.y), layer, abgr, 0.f, 0.f, -1.f});
+      else {
+        const did::Position& w = pos[i];
+        vertices.push_back({float(q.x), float(q.y), layer, abgr, float(w.x), float(w.y), float(w.z)});
+      }
+    };
     for (size_t i = 2; i < p.size(); ++i) {
-      add(p[0]);
-      add(p[i - 1]);
-      add(p[i]);
+      add(0);
+      add(i - 1);
+      add(i);
     }
   }
 
   void mark(const std::vector<did::Point>& p, double shade) override {
-    auto add = [&p](std::vector<GlView::SceneVertex>& to, double alpha, uint32_t colour, float layer) {
+    const auto& pos = positions();
+    auto add = [&p, &pos](std::vector<GlView::SceneVertex>& to, double alpha, uint32_t colour, float layer) {
       const uint32_t abgr = uint32_t(std::lround(255 * std::min(1.0, alpha))) << 24 | colour;
-      for (const size_t i : {0u, 1u, 2u, 0u, 2u, 3u}) to.push_back({float(p[i].x), float(p[i].y), layer, abgr});
+      for (const size_t i : {0u, 1u, 2u, 0u, 2u, 3u}) {
+        const did::Position& w = pos[i];
+        to.push_back({float(p[i].x), float(p[i].y), layer, abgr, float(w.x), float(w.y), float(w.z)});
+      }
     };
     // Each is drawn for both. What lies there is only known for each pixel.
     add(on_land, std::abs(shade), shade > 0 ? 0xFFFFFF : 0, LAND / 2);
     add(on_water, did::on_water(shade), 0xFFFFFF, WATER / 2);
   }
 
+  uint32_t sky_colour() const { return colours_[did::SKY]; }
   std::vector<GlView::SceneVertex> vertices, on_land, on_water;
 
 private:
@@ -336,6 +383,9 @@ bool GlView::init() {
   gl.EnableVertexAttribArray(2);
   gl.VertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
                          reinterpret_cast<const void*>(offsetof(SceneVertex, layer)));
+  gl.EnableVertexAttribArray(3);
+  gl.VertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
+                         reinterpret_cast<const void*>(offsetof(SceneVertex, px)));
 
   gl.GenVertexArrays(1, &vr_image_vao_);
   gl.GenBuffers(1, &vr_image_vbo_);
@@ -520,6 +570,15 @@ void GlView::scene(const NativeView& view) {
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(v.max_x + 1), float((v.max_y + 1) * scene_h_ / height));
   gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), 1.f);
+  const uint32_t sky = triangles.sky_colour();
+  const did::Position d = triangles.down();
+  const did::Projection& p = triangles.projection();
+  gl.Uniform4f(gl.GetUniformLocation(scene_program_, "haze"), float(sky >> 16 & 255) / 255.f,
+               float(sky >> 8 & 255) / 255.f, float(sky & 255) / 255.f, view.haze() ? 1.f : 0.f);
+  gl.Uniform4f(gl.GetUniformLocation(scene_program_, "ground"), float(d.x), float(d.y), float(d.z),
+               float(triangles.altitude() * (d.x * d.x + d.y * d.y + d.z * d.z)));
+  gl.Uniform4f(gl.GetUniformLocation(scene_program_, "proj"), float(p.cx), float(p.cy), float(p.fx), float(p.fy));
+  gl.Uniform2f(gl.GetUniformLocation(scene_program_, "haze_range"), float(did::HAZE_DISTANCE), float(did::HAZE_POWER));
   paint(triangles.vertices, triangles.on_land, triangles.on_water);
 
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, samples_fbo_);
@@ -640,6 +699,14 @@ void GlView::vr_scene_eye(const NativeView& view, const vr::HeadView& head, int 
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(eye.width), float(eye.height));
   gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), -1.f);
+  const uint32_t sky = triangles.sky_colour();
+  const did::Position d = triangles.down();
+  gl.Uniform4f(gl.GetUniformLocation(scene_program_, "haze"), float(sky >> 16 & 255) / 255.f,
+               float(sky >> 8 & 255) / 255.f, float(sky & 255) / 255.f, view.haze() ? 1.f : 0.f);
+  gl.Uniform4f(gl.GetUniformLocation(scene_program_, "ground"), float(d.x), float(d.y), float(d.z),
+               float(triangles.altitude() * (d.x * d.x + d.y * d.y + d.z * d.z)));
+  gl.Uniform4f(gl.GetUniformLocation(scene_program_, "proj"), float(proj.cx), float(proj.cy), float(proj.fx), float(proj.fy));
+  gl.Uniform2f(gl.GetUniformLocation(scene_program_, "haze_range"), float(did::HAZE_DISTANCE), float(did::HAZE_POWER));
   paint(triangles.vertices, triangles.on_land, triangles.on_water);
   gl.Disable(GL_BLEND);
 }

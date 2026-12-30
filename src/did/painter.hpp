@@ -38,6 +38,17 @@ struct Projection {
   }
 };
 
+// Camera-space units (8 ft each). Original draw distance is 3000, 4x is 12000, 8x is 24000.
+constexpr double HAZE_DISTANCE = 18000.0;
+constexpr double HAZE_POWER = 1.6;
+
+// How much of the sky's colour a point `distance` camera units away takes on.
+// Gentle nearby so close terrain stays vivid, rising smoothly toward the horizon.
+inline double haze_amount(double distance) {
+  if (distance <= 0.0) return 0.0;
+  return 1.0 - std::exp(-std::pow(distance / HAZE_DISTANCE, HAZE_POWER));
+}
+
 class Painter {
 public:
   explicit Painter(const Viewport& viewport) : proj_(Projection::from_viewport(viewport)) {}
@@ -70,23 +81,32 @@ public:
   double height() const { return proj_.height; }
   double tan_h() const { return proj_.tan_h; }
   double tan_v() const { return proj_.tan_v; }
+  const Projection& projection() const { return proj_; }
+  Position down() const { return down_; }
+  double altitude() const { return height_; }
 
 protected:
+  enum class Surface { Plain, Sky, Ground };
   // While fill() is called: the shape is flat and lies on the ground.
   bool on_ground() const { return on_ground_; }
+  Surface surface() const { return surface_; }
+  // Camera-space positions matching the points passed to fill() or mark() when surface() == Plain.
+  const std::vector<Position>& positions() const { return positions_; }
 
 private:
   bool flat(const Position& p) const;
   Point project(const Position& p) const;
-  void square(Point center, double size_x, double size_y, int style);
-  void rectangle(double x0, double y0, double x1, double y1, int style);
+  void square(Point center, double size_x, double size_y, int style, Position at);
+  void rectangle(double x0, double y0, double x1, double y1, int style, Position at);
 
   Projection proj_;
   std::vector<Position> camera_;
   std::vector<Point> points_;
+  std::vector<Position> positions_;
   Position down_{};
   double height_ = 0;
   bool on_ground_ = false;
+  Surface surface_ = Surface::Plain;
 };
 
 }  // namespace did

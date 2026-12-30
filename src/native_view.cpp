@@ -183,27 +183,41 @@ std::array<uint32_t, did::FILLS> NativeView::colours() const {
 
 const std::vector<uint32_t>* NativeView::picture(int scale) {
   if (scale < 1 || scale > MAX_SCALE) return nullptr;
-  did::Smooth scene(now_.viewport, scale, config_.specks);
+  did::Smooth scene(now_.viewport, scale, config_.specks, config_.haze);
   draw(scene);
   std::array<uint32_t, 256> colours;
   const std::array<uint32_t, 16> palette = this->palette(0);
+  const uint32_t sky = palette[did::SKY];
   for (size_t i = 0; i < 256; ++i) colours[i] = mix(palette[i & 15], palette[i >> 4]);
   const size_t n = size_t(scale), width = 320 * n;
   picture_.resize(width * FB_H * n);
   for (size_t y = 0; y < FB_H * n; ++y)
     for (size_t x = 0; x < width; ++x) {
       const uint32_t over = overlay_[y / n * 320 + x / n];
-      uint32_t& to = picture_[y * width + x];
-      to = over ? over & 0xFFFFFF : colours[scene.pixels()[y * width + x]];
-      if (over || scene.shades().empty()) continue;
-      if (int shade = scene.shades()[y * width + x]) {
-        if (did::is_water(to)) shade = int(127 * did::on_water(shade / 127.0));
-        uint32_t c = 0;
-        for (int bits = 0; bits < 24; bits += 8) {
-          const int v = int(to >> bits & 255);
-          c |= uint32_t(v + (shade < 0 ? v : 255 - v) * shade / 127) << bits;
+      const size_t at = y * width + x;
+      uint32_t& to = picture_[at];
+      to = over ? over & 0xFFFFFF : colours[scene.pixels()[at]];
+      if (over) continue;
+      if (!scene.shades().empty()) {
+        if (int shade = scene.shades()[at]) {
+          if (did::is_water(to)) shade = int(127 * did::on_water(shade / 127.0));
+          uint32_t c = 0;
+          for (int bits = 0; bits < 24; bits += 8) {
+            const int v = int(to >> bits & 255);
+            c |= uint32_t(v + (shade < 0 ? v : 255 - v) * shade / 127) << bits;
+          }
+          to = c;
         }
-        to = c;
+      }
+      if (!scene.haze().empty()) {
+        if (const int h = scene.haze()[at]) {
+          uint32_t c = 0;
+          for (int bits = 0; bits < 24; bits += 8) {
+            const int a = int(to >> bits & 255), b = int(sky >> bits & 255);
+            c |= uint32_t(a + (b - a) * h / 255) << bits;
+          }
+          to = c;
+        }
       }
     }
   return &picture_;

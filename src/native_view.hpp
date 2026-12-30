@@ -26,6 +26,7 @@ public:
     bool smooth = true;  // move between the steps of the game
     int distance = 4;    // how far one can see, multiple of the original
     bool specks = true;  // on the ground, to see how fast one flies
+    bool haze = true;    // aerial perspective: distant things fade toward the sky
   };
 
   static std::unique_ptr<NativeView> create(Computer& machine);
@@ -39,6 +40,7 @@ public:
   // the machine. False if there is no scene.
   bool update(double later = 0);
   bool smooth() const { return config_.smooth; }
+  bool haze() const { return config_.haze; }
 
   // After update() returned true:
   void draw(did::Painter& out) const;

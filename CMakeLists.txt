@@ -223,6 +223,12 @@ if(BUILD_TESTING)
   target_compile_options(specks_test PRIVATE -Wall -Wextra)
   add_test(NAME specks COMMAND specks_test)
 
+  add_executable(haze_test tests/haze_test.cpp)
+  target_link_libraries(haze_test PRIVATE did)
+  target_include_directories(haze_test PRIVATE src)
+  target_compile_options(haze_test PRIVATE -Wall -Wextra)
+  add_test(NAME haze COMMAND haze_test)
+
   add_executable(menu_test tests/menu_test.cpp)
   target_include_directories(menu_test PRIVATE src)
   target_compile_options(menu_test PRIVATE -Wall -Wextra)
