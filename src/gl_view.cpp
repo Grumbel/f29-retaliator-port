@@ -3,6 +3,8 @@
 
 #include "gl_view.hpp"
 
+#include "did/specks.hpp"
+
 #ifdef F29_GLES
 #include <GLES3/gl3.h>
 #else
@@ -129,9 +131,11 @@ void main() {
 
 }  // namespace
 
+constexpr float LAND = -.5f, WATER = .5f;
+
 struct GlView::SceneVertex {
   float x, y;
-  float layer;    // in the depth buffer: the ground is behind specks, all else in front
+  float layer;    // LAND, WATER or neither (0), kept in the depth buffer for the specks
   uint32_t abgr;  // R, G, B, A bytes in little-endian memory (GL_RGBA / ES 3.0 compatible)
 };
 
@@ -148,7 +152,8 @@ public:
   void fill(const std::vector<did::Point>& p, int style) override {
     const uint32_t c = colours_[size_t(style)];
     const uint32_t abgr = (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16);
-    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), on_ground() ? .5f : -.5f, abgr}); };
+    const float layer = !on_ground() ? 0 : did::is_water(c) ? WATER : LAND;
+    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), layer, abgr}); };
     for (size_t i = 2; i < p.size(); ++i) {
       add(p[0]);
       add(p[i - 1]);
@@ -157,11 +162,16 @@ public:
   }
 
   void mark(const std::vector<did::Point>& p, double shade) override {
-    const uint32_t abgr = uint32_t(std::lround(255 * std::min(1.0, std::abs(shade)))) << 24 | (shade > 0 ? 0xFFFFFFu : 0);
-    for (const size_t i : {0u, 1u, 2u, 0u, 2u, 3u}) specks.push_back({float(p[i].x), float(p[i].y), 0, abgr});
+    auto add = [&p](std::vector<GlView::SceneVertex>& to, double alpha, uint32_t colour, float layer) {
+      const uint32_t abgr = uint32_t(std::lround(255 * std::min(1.0, alpha))) << 24 | colour;
+      for (const size_t i : {0u, 1u, 2u, 0u, 2u, 3u}) to.push_back({float(p[i].x), float(p[i].y), layer, abgr});
+    };
+    // Each is drawn for both. What lies there is only known for each pixel.
+    add(on_land, std::abs(shade), shade > 0 ? 0xFFFFFF : 0, LAND / 2);
+    add(on_water, did::on_water(shade), 0xFFFFFF, WATER / 2);
   }
 
-  std::vector<GlView::SceneVertex> vertices, specks;
+  std::vector<GlView::SceneVertex> vertices, on_land, on_water;
 
 private:
   std::array<uint32_t, did::FILLS> colours_;
@@ -465,7 +475,8 @@ void GlView::resize_scene(int w, int h) {
 }
 
 // Expects the program and that blending is on. Leaves the depth buffer empty.
-void GlView::paint(const std::vector<SceneVertex>& shapes, const std::vector<SceneVertex>& specks) {
+void GlView::paint(const std::vector<SceneVertex>& shapes, const std::vector<SceneVertex>& on_land,
+                   const std::vector<SceneVertex>& on_water) {
   auto& gl = *gl_;
   auto draw = [&](const std::vector<SceneVertex>& v) {
     gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(SceneVertex)), v.data(), GL_STREAM_DRAW);
@@ -473,16 +484,18 @@ void GlView::paint(const std::vector<SceneVertex>& shapes, const std::vector<Sce
   };
   gl.BindVertexArray(scene_vao_);
   gl.BindBuffer(GL_ARRAY_BUFFER, vertices_);
-  if (specks.empty()) { draw(shapes); return; }
+  if (on_land.empty()) { draw(shapes); return; }
   // The shapes are painted in their order. The depth buffer only remembers whether
-  // the last one at each pixel lies on the ground.
+  // the last one at each pixel is land (in front), water (behind) or neither.
   gl.Enable(GL_DEPTH_TEST);
   gl.DepthFunc(GL_ALWAYS);
   gl.DepthMask(GL_TRUE);
   draw(shapes);
-  gl.DepthFunc(GL_LESS);
   gl.DepthMask(GL_FALSE);
-  draw(specks);
+  gl.DepthFunc(GL_GREATER);
+  draw(on_land);
+  gl.DepthFunc(GL_LESS);
+  draw(on_water);
   gl.DepthMask(GL_TRUE);
   gl.Clear(GL_DEPTH_BUFFER_BIT);
   gl.DepthMask(GL_FALSE);
@@ -507,7 +520,7 @@ void GlView::scene(const NativeView& view) {
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(v.max_x + 1), float((v.max_y + 1) * scene_h_ / height));
   gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), 1.f);
-  paint(triangles.vertices, triangles.specks);
+  paint(triangles.vertices, triangles.on_land, triangles.on_water);
 
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, samples_fbo_);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_fbo_);
@@ -627,7 +640,7 @@ void GlView::vr_scene_eye(const NativeView& view, const vr::HeadView& head, int 
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(eye.width), float(eye.height));
   gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), -1.f);
-  paint(triangles.vertices, triangles.specks);
+  paint(triangles.vertices, triangles.on_land, triangles.on_water);
   gl.Disable(GL_BLEND);
 }
 

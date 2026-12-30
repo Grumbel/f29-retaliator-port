@@ -5,6 +5,7 @@
 
 #include "did/exact.hpp"
 #include "did/smooth.hpp"
+#include "did/specks.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -195,7 +196,8 @@ const std::vector<uint32_t>* NativeView::picture(int scale) {
       uint32_t& to = picture_[y * width + x];
       to = over ? over & 0xFFFFFF : colours[scene.pixels()[y * width + x]];
       if (over || scene.shades().empty()) continue;
-      if (const int shade = scene.shades()[y * width + x]) {
+      if (int shade = scene.shades()[y * width + x]) {
+        if (did::is_water(to)) shade = int(127 * did::on_water(shade / 127.0));
         uint32_t c = 0;
         for (int bits = 0; bits < 24; bits += 8) {
           const int v = int(to >> bits & 255);

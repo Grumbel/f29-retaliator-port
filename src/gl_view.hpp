@@ -75,7 +75,8 @@ private:
   explicit GlView(SDL_Window* window);
   bool init();
   void resize_scene(int w, int h);
-  void paint(const std::vector<SceneVertex>& shapes, const std::vector<SceneVertex>& specks);
+  void paint(const std::vector<SceneVertex>& shapes, const std::vector<SceneVertex>& on_land,
+             const std::vector<SceneVertex>& on_water);
   void upload(VrTex& to, const uint32_t* pixels, int w, int h, bool linear);
   void quad(unsigned texture, bool blend, SDL_FRect at, Rect view);
   void vr_draw_image_tris(int slot, const std::vector<float>& verts, const float* clip, float sx, float sy,

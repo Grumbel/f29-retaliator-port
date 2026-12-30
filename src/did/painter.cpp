@@ -11,7 +11,7 @@ namespace did {
 namespace {
 constexpr double NEAR = 16;
 // Of specks, in pixels of the original.
-constexpr double SMALLEST = .55, LARGEST = 1.8;
+constexpr double SMALLEST = .55, LARGEST = 1.5;
 }  // namespace
 
 // The original's whole coordinates are the centers of its pixels.

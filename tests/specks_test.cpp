@@ -40,7 +40,7 @@ int count(double height) {
 
 int main() {
   const auto here = around(-3000, 700, -3000, 700);
-  check(here.size() > 100, "there are hardly any specks");
+  check(here.size() > 30, "there are hardly any specks");
   check(here == around(-3000, 700, -3021.3, 733.7), "specks move with the camera");
   check(count(20) > count(400) && count(400) > count(1500) && count(1500) > 0, "they do not get fewer with height");
   check(count(1800) == 0 && count(-5) == 0, "there are some far up, or from below the ground");
@@ -67,5 +67,7 @@ int main() {
   check(left > 100, "there are none on a field");
   check(right == 0, "they are in front of a wall");
   check(sky == 0, "they are in the sky");
+  check(did::is_water(0xA6BADF) && did::is_water(0x209ACB), "rivers or the sea are not water");
+  check(!did::is_water(0xC39A6D) && !did::is_water(0x7DA23C) && !did::is_water(0x616161), "land is water");
   return failures != 0;
 }
