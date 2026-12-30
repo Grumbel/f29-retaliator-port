@@ -6,6 +6,7 @@
 // Windows makes its startup call WinMain.
 #define SDL_MAIN_HANDLED
 #include "error_window.hpp"
+#include "game_data.h"
 #include "frontend.hpp"
 #include "startup_report.hpp"
 
@@ -122,7 +123,8 @@ bool parse_args(int argc, char** argv, Options& opt) {
     else if (a.size() > 1 && a[0] == '-') { fprintf(stderr, "f29rx: unknown option %s\n", a.c_str()); return false; }
     else opt.disks.push_back(a);
   }
-  if (opt.disks.empty()) opt.disks.push_back(".");
+  opt.game_given = !opt.disks.empty();
+  if (!opt.game_given) opt.disks.push_back(".");
   return true;
 }
 
@@ -139,6 +141,36 @@ int fail(const Options& opt, const std::string& message) {
 #endif
   return 1;
 }
+
+#if !defined(F29_GLES)
+// Asks for the game in a window, or takes the one that was chosen there before.
+std::string find_game(const Options& opt) {
+  GameData wanted{};
+  wanted.title = "f29rx";
+  wanted.expected = "Choose F-29 Retaliator: an ADF image of the Amiga version, RETAL.00 in the directory of "
+                    "the DOS version, or a ZIP file with one of them.";
+  wanted.hint = "Of the Amiga versions, [cr SKR] is known to work.";
+  wanted.variable = "F29RX_DATA";
+  wanted.settings = user_dir(USER_CONFIG);
+  wanted.key = "game";
+  wanted.filter_name = "Games";
+  wanted.filter = "adf;zip;00;ADF;ZIP";
+  wanted.fullscreen = opt.fullscreen;
+  wanted.valid = [](const char* path, void* which) {
+    DiskStore store;
+    media::Game game;
+    std::string error;
+    return store.open({path}, *static_cast<const DiskStore::Which*>(which), false, game, error);
+  };
+  DiskStore::Which which = opt.which;
+  wanted.user = &which;
+  SDL_SetAppMetadata("f29rx", F29_VERSION, "f29rx");
+  char* const found = game_data_find(&wanted, nullptr, true);
+  const std::string path = found ? found : "";
+  SDL_free(found);
+  return path;
+}
+#endif
 
 }  // namespace
 
@@ -157,7 +189,16 @@ int main(int argc, char** argv) {
   DiskStore store;
   media::Game game;
   std::string error;
-  if (!store.open(opt.disks, opt.which, opt.save, game, error)) return fail(opt, error);
+  bool opened = store.open(opt.disks, opt.which, opt.save, game, error);
+#if !defined(F29_GLES)  // The web page and handhelds have no dialogs, and say where to put the game.
+  if (!opened && !opt.game_given && !opt.headless && opt.script.empty() && opt.frames < 0) {
+    const std::string path = find_game(opt);
+    if (path.empty()) return 1;
+    opt.disks = {path};
+    opened = store.open(opt.disks, opt.which, opt.save, game, error);
+  }
+#endif
+  if (!opened) return fail(opt, error);
   startup_report::print_game(opt, game, store);
   std::unique_ptr<Computer> machine;
   if (game.platform == Platform::Pc) {

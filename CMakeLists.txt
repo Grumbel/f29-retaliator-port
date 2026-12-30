@@ -121,7 +121,7 @@ add_library(did STATIC src/did/exact.cpp src/did/frame.cpp src/did/painter.cpp s
 target_include_directories(did PUBLIC src)
 target_compile_options(did PRIVATE -Wall -Wextra)
 
-add_executable(f29rx src/main.cpp src/user_dirs.c src/startup_report.c src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp src/vr.cpp)
+add_executable(f29rx src/main.cpp src/game_data.c src/user_dirs.c src/startup_report.c src/error_window.cpp src/frontend.cpp src/gl_view.cpp src/native_amiga.cpp src/native_pc.cpp src/native_view.cpp src/vr.cpp)
 target_include_directories(f29rx PRIVATE ${SDL3_INCLUDE_DIRS})
 target_compile_options(f29rx PRIVATE -Wall -Wextra)
 target_compile_definitions(f29rx PRIVATE F29_VERSION="${PROJECT_VERSION_FULL}")

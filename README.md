@@ -25,6 +25,9 @@ or `nix run . -- DISK` in a checkout, or, with SDL3 and zlib installed
     cmake -B build && cmake --build build
     build/f29rx DISK
 
+Without DISK, f29rx looks in the current directory, then asks for the game in a
+window and remembers it. `$F29RX_DATA` can name it as well.
+
 In `nix develop`, `f29rx-build` builds, `f29rx-run` builds and starts it and `f29rx-run-gdb` does so in
 the debugger; the files go to `/tmp/f29rx-build` or `$F29RX_BUILD_DIR`.
 
