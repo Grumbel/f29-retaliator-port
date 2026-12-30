@@ -53,11 +53,12 @@ uniform vec2 size;
 uniform float flip_y;
 layout(location = 0) in vec2 position;
 layout(location = 1) in vec4 rgba;
+layout(location = 2) in float layer;
 flat out vec4 fill;
 void main() {
   fill = rgba;
   vec2 ndc = position / size * 2.0 - 1.0;
-  gl_Position = vec4(ndc.x, ndc.y * flip_y, 0.0, 1.0);
+  gl_Position = vec4(ndc.x, ndc.y * flip_y, layer, 1.0);
 })";
 constexpr const char* SCENE_FRAGMENT = F29_GLSL_FRAG R"(
 flat in vec4 fill;
@@ -126,10 +127,15 @@ void main() {
   colour = vec4(paint, 1.0);
 })";
 
-struct SceneVertex {
+}  // namespace
+
+struct GlView::SceneVertex {
   float x, y;
+  float layer;    // in the depth buffer: the ground is behind specks, all else in front
   uint32_t abgr;  // R, G, B, A bytes in little-endian memory (GL_RGBA / ES 3.0 compatible)
 };
+
+namespace {
 
 // Collects triangles in the order in which they are to be painted.
 class Triangles final : public did::Painter {
@@ -142,7 +148,7 @@ public:
   void fill(const std::vector<did::Point>& p, int style) override {
     const uint32_t c = colours_[size_t(style)];
     const uint32_t abgr = (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16);
-    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), abgr}); };
+    auto add = [&](const did::Point& q) { vertices.push_back({float(q.x), float(q.y), on_ground() ? .5f : -.5f, abgr}); };
     for (size_t i = 2; i < p.size(); ++i) {
       add(p[0]);
       add(p[i - 1]);
@@ -150,7 +156,12 @@ public:
     }
   }
 
-  std::vector<SceneVertex> vertices;
+  void mark(const std::vector<did::Point>& p, double shade) override {
+    const uint32_t abgr = uint32_t(std::lround(255 * std::min(1.0, std::abs(shade)))) << 24 | (shade > 0 ? 0xFFFFFFu : 0);
+    for (const size_t i : {0u, 1u, 2u, 0u, 2u, 3u}) specks.push_back({float(p[i].x), float(p[i].y), 0, abgr});
+  }
+
+  std::vector<GlView::SceneVertex> vertices, specks;
 
 private:
   std::array<uint32_t, did::FILLS> colours_;
@@ -312,6 +323,9 @@ bool GlView::init() {
   gl.EnableVertexAttribArray(1);
   gl.VertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SceneVertex),
                          reinterpret_cast<const void*>(offsetof(SceneVertex, abgr)));
+  gl.EnableVertexAttribArray(2);
+  gl.VertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
+                         reinterpret_cast<const void*>(offsetof(SceneVertex, layer)));
 
   gl.GenVertexArrays(1, &vr_image_vao_);
   gl.GenBuffers(1, &vr_image_vbo_);
@@ -450,6 +464,31 @@ void GlView::resize_scene(int w, int h) {
   gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene_texture_, 0);
 }
 
+// Expects the program and that blending is on. Leaves the depth buffer empty.
+void GlView::paint(const std::vector<SceneVertex>& shapes, const std::vector<SceneVertex>& specks) {
+  auto& gl = *gl_;
+  auto draw = [&](const std::vector<SceneVertex>& v) {
+    gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(SceneVertex)), v.data(), GL_STREAM_DRAW);
+    gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(v.size()));
+  };
+  gl.BindVertexArray(scene_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, vertices_);
+  if (specks.empty()) { draw(shapes); return; }
+  // The shapes are painted in their order. The depth buffer only remembers whether
+  // the last one at each pixel lies on the ground.
+  gl.Enable(GL_DEPTH_TEST);
+  gl.DepthFunc(GL_ALWAYS);
+  gl.DepthMask(GL_TRUE);
+  draw(shapes);
+  gl.DepthFunc(GL_LESS);
+  gl.DepthMask(GL_FALSE);
+  draw(specks);
+  gl.DepthMask(GL_TRUE);
+  gl.Clear(GL_DEPTH_BUFFER_BIT);
+  gl.DepthMask(GL_FALSE);
+  gl.Disable(GL_DEPTH_TEST);
+}
+
 void GlView::scene(const NativeView& view) {
   auto& gl = *gl_;
   const did::Viewport v = view.viewport();
@@ -468,10 +507,7 @@ void GlView::scene(const NativeView& view) {
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(v.max_x + 1), float((v.max_y + 1) * scene_h_ / height));
   gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), 1.f);
-  gl.BindVertexArray(scene_vao_);
-  gl.BindBuffer(GL_ARRAY_BUFFER, vertices_);
-  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(triangles.vertices.size() * sizeof(SceneVertex)), triangles.vertices.data(), GL_STREAM_DRAW);
-  gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(triangles.vertices.size()));
+  paint(triangles.vertices, triangles.specks);
 
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, samples_fbo_);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_fbo_);
@@ -591,11 +627,7 @@ void GlView::vr_scene_eye(const NativeView& view, const vr::HeadView& head, int 
   gl.UseProgram(scene_program_);
   gl.Uniform2f(gl.GetUniformLocation(scene_program_, "size"), float(eye.width), float(eye.height));
   gl.Uniform1f(gl.GetUniformLocation(scene_program_, "flip_y"), -1.f);
-  gl.BindVertexArray(scene_vao_);
-  gl.BindBuffer(GL_ARRAY_BUFFER, vertices_);
-  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(triangles.vertices.size() * sizeof(SceneVertex)),
-                triangles.vertices.data(), GL_STREAM_DRAW);
-  gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(triangles.vertices.size()));
+  paint(triangles.vertices, triangles.specks);
   gl.Disable(GL_BLEND);
 }
 

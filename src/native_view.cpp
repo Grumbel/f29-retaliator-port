@@ -164,7 +164,7 @@ void NativeView::draw(did::Painter& out) const { draw_frame(now_, out); }
 
 void NativeView::draw_frame(const did::Frame& frame, did::Painter& out) const {
   try {
-    did::draw(guest(), frame, config_.distance, out);
+    did::draw(guest(), frame, config_.distance, out, config_.specks);
   } catch (const std::runtime_error&) {
     // A model is gone. The rest of the scene stays as it is.
   }
@@ -182,7 +182,7 @@ std::array<uint32_t, did::FILLS> NativeView::colours() const {
 
 const std::vector<uint32_t>* NativeView::picture(int scale) {
   if (scale < 1 || scale > MAX_SCALE) return nullptr;
-  did::Smooth scene(now_.viewport, scale);
+  did::Smooth scene(now_.viewport, scale, config_.specks);
   draw(scene);
   std::array<uint32_t, 256> colours;
   const std::array<uint32_t, 16> palette = this->palette(0);
@@ -192,7 +192,17 @@ const std::vector<uint32_t>* NativeView::picture(int scale) {
   for (size_t y = 0; y < FB_H * n; ++y)
     for (size_t x = 0; x < width; ++x) {
       const uint32_t over = overlay_[y / n * 320 + x / n];
-      picture_[y * width + x] = over ? over & 0xFFFFFF : colours[scene.pixels()[y * width + x]];
+      uint32_t& to = picture_[y * width + x];
+      to = over ? over & 0xFFFFFF : colours[scene.pixels()[y * width + x]];
+      if (over || scene.shades().empty()) continue;
+      if (const int shade = scene.shades()[y * width + x]) {
+        uint32_t c = 0;
+        for (int bits = 0; bits < 24; bits += 8) {
+          const int v = int(to >> bits & 255);
+          c |= uint32_t(v + (shade < 0 ? v : 255 - v) * shade / 127) << bits;
+        }
+        to = c;
+      }
     }
   return &picture_;
 }

@@ -47,8 +47,14 @@ public:
   // Everything is painted over what is already there. Styles are those of FILL.
   virtual void fill(const std::vector<Point>& convex, int style) = 0;
 
-  // `down` is the direction to the ground.
-  void sky(Position down);
+  // `down` is the direction to the ground, `height` how far away that is, both in the
+  // units of the world as the camera sees them.
+  void sky(Position down, double height = 0);
+  // A small square that lies on the ground: its middle, two of its sides, and how much
+  // darker (to -1) or brighter (to 1) it is. It appears only where on_ground() was true
+  // for what has been painted last. Not all painters have them.
+  void speck(Position at, Position side_a, Position side_b, double shade);
+  virtual void mark(const std::vector<Point>& convex, double shade) { (void)convex; (void)shade; }
   void dot(Position at, int colour);
 
   void begin() { camera_.clear(); }
@@ -65,7 +71,12 @@ public:
   double tan_h() const { return proj_.tan_h; }
   double tan_v() const { return proj_.tan_v; }
 
+protected:
+  // While fill() is called: the shape is flat and lies on the ground.
+  bool on_ground() const { return on_ground_; }
+
 private:
+  bool flat(const Position& p) const;
   Point project(const Position& p) const;
   void square(Point center, double size_x, double size_y, int style);
   void rectangle(double x0, double y0, double x1, double y1, int style);
@@ -73,6 +84,9 @@ private:
   Projection proj_;
   std::vector<Position> camera_;
   std::vector<Point> points_;
+  Position down_{};
+  double height_ = 0;
+  bool on_ground_ = false;
 };
 
 }  // namespace did

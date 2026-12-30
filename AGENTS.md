@@ -29,6 +29,7 @@ from the RoboCop 3 port, which has the same 3D engine.
   guest, `exact.*` is pixel-exact and the reference;
   `frame.*` (recorded scenes, interpolation, view distance) and `painter.*` draw at
   any resolution, `smooth.*` with the CPU, `src/gl_view.*` with OpenGL.
+  `specks.hpp` adds dots on the ground, which the original does not have.
   `build/did_render` compares with the original and writes pictures; run it with
   `--fuzz` after changes. `docs/rendering.md` explains the 3D engine.
 - `src/native_view.*` – puts these scenes into the picture of the game; `native_amiga.cpp` and

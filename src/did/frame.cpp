@@ -3,6 +3,8 @@
 
 #include "did/frame.hpp"
 
+#include "did/specks.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -308,7 +310,7 @@ Frame for_eye(const Frame& frame, const Matrix& eye_from_seat_cam, const Vec3& e
   return out;
 }
 
-void draw(const Guest& g, const Frame& f, double distance, Painter& out) {
+void draw(const Guest& g, const Frame& f, double distance, Painter& out, bool specks) {
   // The camera's units are twice as long as those of the world.
   Matrix camera = f.matrix;
   for (double& c : camera) c /= 2;
@@ -317,7 +319,7 @@ void draw(const Guest& g, const Frame& f, double distance, Painter& out) {
   };
 
   // Which way is down.
-  out.sky({camera[1], camera[4], camera[7]});
+  out.sky({camera[1], camera[4], camera[7]}, -f.camera[1]);
   if (f.dots >= 0) {
     for (int i = 0; i < 13; ++i)
       for (int j = 0; j < 13; ++j) {
@@ -370,6 +372,14 @@ void draw(const Guest& g, const Frame& f, double distance, Painter& out) {
     int budget = PROGRAM_LIMIT;
     run_program(g, out, mesh + 2 + uint32_t(6 * count), o.flags, count, budget);
   }
+  if (!specks) return;
+  // Last, as fields and roads lie on the ground, too. The painter knows what is in front.
+  each_speck(f.camera[0], f.camera[2], -f.camera[1], [&](double x, double z, double size, double shade) {
+    const Position p = apply(camera, {x, -f.camera[1], z});
+    if (p.z < 2) return;
+    const double far = std::max(1e-6, std::hypot(x, z)), a = size * x / far, b = size * z / far;
+    out.speck(p, apply(camera, {-b, 0, a}), apply(camera, {a, 0, b}), shade);
+  });
 }
 
 }  // namespace did

@@ -10,6 +10,8 @@ namespace did {
 
 namespace {
 constexpr double NEAR = 16;
+// Of specks, in pixels of the original.
+constexpr double SMALLEST = .55, LARGEST = 1.8;
 }  // namespace
 
 // The original's whole coordinates are the centers of its pixels.
@@ -26,7 +28,16 @@ void Painter::square(Point c, double size_x, double size_y, int style) {
   rectangle(c.x - size_x / 2, c.y - size_y / 2, c.x + size_x / 2, c.y + size_y / 2, style);
 }
 
-void Painter::sky(Position down) {
+// Whether it has no height above the ground, or hardly any.
+bool Painter::flat(const Position& p) const {
+  const double length = down_.x * down_.x + down_.y * down_.y + down_.z * down_.z;
+  return height_ > 0 && std::abs(p.x * down_.x + p.y * down_.y + p.z * down_.z - height_ * length) <= 2 * length;
+}
+
+void Painter::sky(Position down, double height) {
+  down_ = down;
+  height_ = height;
+  on_ground_ = false;
   const double w = proj_.width, h = proj_.height;
   rectangle(0, 0, w, h, SKY);
   // The part of the view where the ray through a pixel goes down.
@@ -43,13 +54,34 @@ void Painter::sky(Position down) {
       points_.push_back({corner[i].x + t * (corner[j].x - corner[i].x), corner[i].y + t * (corner[j].y - corner[i].y)});
     }
   }
+  on_ground_ = true;
   if (points_.size() >= 3) fill(points_, GROUND);
+  on_ground_ = false;
 }
 
 void Painter::dot(Position p, int colour) {
   if (p.z < NEAR) return;
   const double s = p.z <= 0x400 ? 2.0 : 1.0;
   square(project(p), s * proj_.pixel_x, s * proj_.pixel_y, colour);
+}
+
+void Painter::speck(Position p, Position a, Position b, double shade) {
+  if (p.z < 2) return;
+  const Point c = project(p);
+  if (c.x < -9 || c.y < -9 || c.x > proj_.width + 9 || c.y > proj_.height + 9) return;
+  // It stays a dot: never too small to be seen, but then weaker, and never a large patch.
+  auto half = [&](const Position& side) {
+    Point d = {proj_.fx * (side.x - p.x / p.z * side.z) / p.z / 2, proj_.fy * (side.y - p.y / p.z * side.z) / p.z / 2};
+    const double size = 2 * std::hypot(d.x / proj_.pixel_x, d.y / proj_.pixel_y);
+    if (size < 1e-9) return Point{0, 0};
+    const double wanted = std::clamp(size, SMALLEST, LARGEST);
+    shade *= std::clamp(size / wanted, .7, 1.0);
+    return Point{d.x * wanted / size, d.y * wanted / size};
+  };
+  const Point u = half(a), v = half(b);
+  points_ = {{c.x - u.x - v.x, c.y - u.y - v.y}, {c.x + u.x - v.x, c.y + u.y - v.y},
+             {c.x + u.x + v.x, c.y + u.y + v.y}, {c.x - u.x + v.x, c.y - u.y + v.y}};
+  mark(points_, shade);
 }
 
 // The volume spanned with the camera has the sign of the area on the screen,
@@ -71,7 +103,9 @@ void Painter::polygon(int style, const int* vertices, int n) {
       points_.push_back(project({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), NEAR}));
     }
   }
+  on_ground_ = std::all_of(vertices, vertices + n, [this](int i) { return flat(camera_[size_t(i)]); });
   if (points_.size() >= 3) fill(points_, style);
+  on_ground_ = false;
 }
 
 void Painter::line(int colour, int ia, int ib) {
@@ -89,7 +123,9 @@ void Painter::line(int colour, int ia, int ib) {
   const double half_w = 0.25 * std::max(proj_.pixel_x, proj_.pixel_y);
   const double nx = -(q.y - p.y) / length * half_w, ny = (q.x - p.x) / length * half_w;
   points_ = {{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}};
+  on_ground_ = flat(camera_[size_t(ia)]) && flat(camera_[size_t(ib)]);
   fill(points_, colour & 15);
+  on_ground_ = false;
 }
 
 void Painter::circle(int style, int center, int32_t scale) {

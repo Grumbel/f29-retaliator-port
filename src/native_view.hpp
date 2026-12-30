@@ -25,6 +25,7 @@ public:
     bool on = false;
     bool smooth = true;  // move between the steps of the game
     int distance = 4;    // how far one can see, multiple of the original
+    bool specks = true;  // on the ground, to see how fast one flies
   };
 
   static std::unique_ptr<NativeView> create(Computer& machine);

@@ -65,6 +65,8 @@ public:
   void vr_cockpit_eye(int slot, const vr::EyeView& eye, const std::array<float, 9>& head_from_seat,
                       const NativeView& view, float distance, bool modelled);
 
+  struct SceneVertex;
+
 private:
   struct Functions;
   struct Rect { int x, y, w, h; };
@@ -73,6 +75,7 @@ private:
   explicit GlView(SDL_Window* window);
   bool init();
   void resize_scene(int w, int h);
+  void paint(const std::vector<SceneVertex>& shapes, const std::vector<SceneVertex>& specks);
   void upload(VrTex& to, const uint32_t* pixels, int w, int h, bool linear);
   void quad(unsigned texture, bool blend, SDL_FRect at, Rect view);
   void vr_draw_image_tris(int slot, const std::vector<float>& verts, const float* clip, float sx, float sy,

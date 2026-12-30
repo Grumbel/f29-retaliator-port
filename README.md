@@ -100,6 +100,8 @@ original resolution). HUD and menus stay as they are. Then there are more choice
   whole degrees. With OpenGL there are as many pictures as the monitor shows.
 - "View distance": how far away objects on the ground appear and get their details,
   up to 8 times as far as in the original. This changes only the picture.
+- "Ground specks": dots on the ground that show how fast the plane flies. They get
+  fewer with height and are gone at 7000 feet.
 - "Cockpit" (with OpenGL): 3D replaces the painted cockpit with the one made for VR
   (see [docs/vr.md](docs/vr.md)), with working displays, stick and levers. Hold the
   right mouse button, or the left trigger and use the right stick, to look around;

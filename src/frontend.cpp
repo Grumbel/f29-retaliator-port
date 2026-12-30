@@ -606,7 +606,7 @@ void Frontend::show_until_next(double length) {
 
 void Frontend::apply_settings() {
   m_.set_cpu_speed(settings_.cpu_speed);
-  native_->configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance});
+  native_->configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance, settings_.specks != 0});
   if (auto* pc = dynamic_cast<pc::Machine*>(&m_)) {
     pc->set_new_effects(settings_.effects != 0);
     const auto part = [](int percent) { return float(percent) / 100; };
@@ -720,6 +720,7 @@ MenuPage Frontend::main_page() {
   if (settings_.native || vr_on_) {
     page.items.push_back(choice("  Motion", settings_.smooth, {{0, "original steps"}, {1, "smooth"}}));
     page.items.push_back(choice("  View distance", settings_.distance, {{1, "original"}, {2, "2x"}, {4, "4x"}, {8, "8x"}}));
+    page.items.push_back(choice("  Ground specks", settings_.specks, {{0, "off"}, {1, "on"}}));
     if (gl_ && !vr_on_) {
       add_parent(choice("  Cockpit", settings_.cockpit, {{0, "original"}, {1, "3D"}}));
       if (settings_.cockpit)

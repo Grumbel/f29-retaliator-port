@@ -91,6 +91,7 @@ Frame for_eye(const Frame& frame, const Matrix& eye_from_seat_cam, const Vec3& e
               double units_per_metre = UNITS_PER_METRE);
 
 // Draws everything in the original's order. The models are read from the guest.
-void draw(const Guest& guest, const Frame& frame, double distance, Painter& out);
+// `specks` adds those of specks.hpp.
+void draw(const Guest& guest, const Frame& frame, double distance, Painter& out, bool specks = false);
 
 }  // namespace did
