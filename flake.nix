@@ -73,6 +73,11 @@
           f29rx-r36s-portmaster = r36s.portmaster;
           f29rx-r36s-portmaster-zip = r36s.portmasterZip;
         } // site.packages;
+        dev = import ./nix/dev-commands.nix {
+          inherit pkgs;
+          game = "f29rx";
+          libraries = vrRuntimeLibs;
+        };
         f29rxPackages = lib.filterAttrs (name: _: lib.hasPrefix "f29rx" name) packages;
       in {
         inherit packages;
@@ -80,13 +85,14 @@
           f29rx-wasm = wasm.serveApp;
           f29rx-win64 = win.win64App;
         };
-        checks.default = pkgs.linkFarm "f29rx-packages" f29rxPackages;
+        checks = f29rxPackages // import ./nix/checks.nix {
+          inherit pkgs self version;
+          programs = { f29rx = f29rx; };
+        };
         devShells.default = pkgs.mkShell {
           inputsFrom = [ f29rx ];
-          packages = [ (pkgs.python3.withPackages (p: [ p.capstone ])) ];
-          shellHook = ''
-            export LD_LIBRARY_PATH=${lib.makeLibraryPath vrRuntimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-          '';
+          packages = dev.packages ++ [ (pkgs.python3.withPackages (p: [ p.capstone ])) ];
+          inherit (dev) shellHook;
         };
       });
 }

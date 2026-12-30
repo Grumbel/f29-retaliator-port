@@ -25,6 +25,9 @@ or `nix run . -- DISK` in a checkout, or, with SDL3 and zlib installed
     cmake -B build && cmake --build build
     build/f29rx DISK
 
+In `nix develop`, `f29rx-build` builds, `f29rx-run` builds and starts it and `f29rx-run-gdb` does so in
+the debugger; the files go to `/tmp/f29rx-build` or `$F29RX_BUILD_DIR`.
+
 DISK is an ADF image, a ZIP file with it inside, or a directory. For the DOS
 version it is the directory with `RETAL.00`, `RETAL.01` and the `.EXE` file, not
 packed. Without DISK, a game in the current directory is used; if there is none, a
