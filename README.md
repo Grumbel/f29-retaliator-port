@@ -116,7 +116,8 @@ original resolution). HUD and menus stay as they are. Then there are more choice
 new ones; the music stays. The engine is only heard after pressing Q twice: Q goes
 through effects without the engine, none, and all. The new engine follows throttle,
 afterburner and airspeed, and the wind gets much louder and brighter with speed, and louder in hard turns.
-In the cockpit all that comes from outside is muffled; the outside views have the full sound. To use other sounds, put WAV files
+In the cockpit all that comes from outside is muffled; the outside views have the full sound.
+Gear, flaps and brakes are heard when they move and, in the air stream, as long as they are out. To use other sounds, put WAV files
 into `$XDG_DATA_HOME/f29rx/sounds`, for example `cannon.wav`; the names are in
 `src/pc/effects.cpp`, and `build/effects_test DIRECTORY` writes the built-in ones.
 Files for the engines, the afterburner, the wind and `eject-alarm` are repeated; those

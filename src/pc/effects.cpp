@@ -16,22 +16,25 @@ namespace {
 constexpr uint32_t CHANNEL[2] = {0xE2A, 0xE43}, SWITCH = 0xE62;
 constexpr uint32_t PLAYING = 2, STEP = 0xD;  // in a channel
 // In the segment of the program.
-constexpr uint32_t FLAGS = 0xFB3A, THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, VIEW = 0xA720;
+constexpr uint32_t FLAGS = 0xFB3A, THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, VIEW = 0xA720,
+                   BRAKES_OUT = 0xFF7D, FLAPS_OUT = 0xFF7E, GEAR_OUT = 0xFF7F;  // bit 1
 constexpr double TICKS = 505;  // of the driver, per second
 constexpr size_t MOST_VOICES = 16;
+constexpr int KEY = 16;
 
 constexpr const char* NAMES[Effects::COUNT] = {
   nullptr, "wind", "engine-outside", "engine-inside", "threat", "autopilot",
   "explosion-1-farthest", "explosion-2", "explosion-3", "explosion-4", "explosion-5", "explosion-6",
   "explosion-7", "explosion-8-nearest", "stall", "switch", "key", "select", "lock", "cannon",
   "chaff-flare", "missile-launch", "opponent-hits-target", "opponent-hits", "hit-target", "hit",
-  "touchdown", "eject-alarm", "crash", "nuke", "mission-end", "afterburner"};
+  "touchdown", "eject-alarm", "crash", "nuke", "mission-end", "afterburner",
+  "gear", "flaps", "brakes"};
 
 // How loud, next to each other. Explosions are already quieter in the distance.
 constexpr float LEVEL[Effects::COUNT] = {
   0, .08f, .22f, .16f, .20f, .10f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .60f, .22f, .16f, .14f, .14f, .20f, .42f,
-  .35f, .50f, .22f, .22f, .22f, .22f, .35f, .30f, .75f, .85f, .25f, .24f};
-constexpr float JET_LEVEL = .22f;
+  .35f, .50f, .22f, .22f, .22f, .22f, .35f, .30f, .75f, .85f, .25f, .24f, .42f, .26f, .34f};
+constexpr float JET_LEVEL = .14f;
 
 // Made while they play, unless the user has replaced them.
 bool jet(int effect) { return effect == Effects::ENGINE_OUTSIDE || effect == Effects::ENGINE_INSIDE || effect == Effects::AFTERBURNER; }
@@ -73,6 +76,8 @@ void Effects::forget() {
   for (Loop& l : loops_) l = {l.effect};
   jet_ = std::make_unique<Jet>(rate_);
   flight_ = {};
+  levers_ = -1;
+  key_ = 0;
   quiet_ = 0;
   next_beep_ = 0;
   volume_ = 0;
@@ -85,12 +90,27 @@ bool Effects::found(const uint8_t* ram, uint16_t program) {
 }
 
 void Effects::start(int effect, size_t delay) {
+  if (effect == KEY) key_ = size_t(rate_) / 3;
   // 0 ends what is on the channel. Here only loops need that, and follow() sees it.
   if (!on_ || effect < 1 || effect >= AFTERBURNER || loops(effect) || effect == THREAT) return;
   // Each shell of the cannon explodes, which must not add up.
   const auto same = std::count_if(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.effect == effect && v.at < size_t(rate_) / 2; });
   if (voices_.size() >= MOST_VOICES) voices_.erase(voices_.begin());
   voices_.push_back({effect, 0, delay, 1 / float(1 + same)});
+}
+
+void Effects::levers(const uint8_t* game, size_t frames) {
+  const bool gear = game[GEAR_OUT] & 2, flaps = game[FLAPS_OUT] & 2, brakes = game[BRAKES_OUT] & 2;
+  flight_.gear = gear;
+  flight_.flaps = flaps;
+  flight_.brakes = brakes;
+  // The game has no sound for them. It also sets them when a mission starts, but the
+  // sound of a key comes only before those that the pilot moves.
+  const int now = gear | flaps << 1 | brakes << 2, moved = levers_ < 0 || !key_ ? 0 : now ^ levers_;
+  for (int i = 0; i < 3; ++i)
+    if (moved >> i & 1) voices_.push_back({GEAR + i, 0, 0, 1});
+  levers_ = now;
+  key_ -= std::min(key_, frames);
 }
 
 void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
@@ -100,6 +120,8 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
 
   const uint8_t* game = ram + (uint32_t(program) << 4);
   flight_.outside = game[VIEW] >= 4;  // 0 to 3 look out of the cockpit
+
+  levers(game, frames);
 
   // An explosion takes the engine's channel, which stays silent after it until the
   // next step of the game. The engine goes on here.

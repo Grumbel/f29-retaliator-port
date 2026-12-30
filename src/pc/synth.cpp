@@ -53,6 +53,9 @@ public:
       case 28: return explosion(0, 4.2f, 1.7f);
       case 29: return explosion(0, 9, 4);
       case 30: return notes({{392, 0}, {523, .16f}, {659, .32f}, {784, .48f}}, .15f, .5f, .15f);
+      case Effects::GEAR: return mechanism(1.9f, 105, 1);
+      case Effects::FLAPS: return mechanism(1.1f, 165, .35f);
+      case Effects::BRAKES: return hydraulics();
       default: return {};
     }
   }
@@ -163,6 +166,40 @@ private:
       const float level = attack(t, .012f) * decay(t, .13f);
       return level * (skid.band(x, glide(2100, 1200, t / .4f), 3) + .3f * tyre(glide(1250, 850, t / .4f) + wobble)) +
              2.5f * thump.low(x, 120) * decay(t, .09f);
+    });
+  }
+
+  // A hydraulic motor that runs for `seconds` and then something heavy that locks.
+  std::vector<float> mechanism(float seconds, float hz, float weight) {
+    Filter motor(rate_), oil(rate_), thump(rate_), metal(rate_), metal2(rate_);
+    Tone gears(rate_), pump(rate_), body(rate_);
+    // The doors open, and one leg after the other locks.
+    const float at[3] = {0, seconds, seconds + .13f};
+    return shot(seconds + .6f, [&](float t) {
+      const float x = noise_();
+      const float on = attack(t - .06f, .15f) * decay(t - seconds, .04f), load = 1 - .12f * attack(t, seconds);
+      const float turn = pump(hz * load);
+      float v = .16f * on * (motor.low(std::tanh(4 * turn) + .5f * gears(hz * 6.02f * load), 900) + .6f * oil.band(x, 1300, 1) * (1 + .5f * turn));
+      float hit = 0, ring = 0;
+      for (int i = 0; i < 3; ++i) {
+        if (t < at[i]) continue;
+        const float loud = i == 0 ? .6f : 1;
+        hit += loud * decay(t - at[i], .06f);
+        ring += loud * decay(t - at[i], .025f);
+      }
+      v += weight * (hit * (1.2f * body(62) + 7 * thump.low(x, 130, .9f)) + ring * (metal.band(x, 720, 6) + .7f * metal2.band(x, 1750, 8)));
+      return std::tanh(1.5f * v);
+    });
+  }
+
+  // The brakes are pushed out into the air at once.
+  std::vector<float> hydraulics() {
+    Filter push(rate_), thump(rate_);
+    Tone body(rate_);
+    return shot(.7f, [&](float t) {
+      const float x = noise_();
+      return std::tanh(1.4f * attack(t, .02f) * push.band(x, glide(500, 1100, t / .3f), 1) * decay(t - .12f, .1f) +
+                       decay(t, .09f) * attack(t, .003f) * (body(58) + 5 * thump.low(x, 140, .9f)));
     });
   }
 

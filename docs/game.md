@@ -100,5 +100,5 @@ The number of an explosion is 13 less its distance / 64; small ones count as far
   7 mission control, 8 head to head, Escape saves the log and quits.
 - Both planes have the same cockpit; [edc5] is 0 for the F-22 and 4 for the F-29.
 - [b43a] throttle, 0 to 500; [fb3a] bit 1 afterburner; [ff7d], [ff7e], [ff7f] bit 1
-  brakes, flaps, gear; [ae68] airspeed in 1/8 knots; [ab64] load in tenths of a g (byte);
+  brakes, flaps, gear (7: out, but damaged by the speed); [ae68] airspeed in 1/8 knots; [ab64] load in tenths of a g (byte);
   [fb3a] bit $10 on the ground; [af81] bit 8 stall; [fb3b] bits $a0 damage; [4e82], [51b3] pitch and roll of the stick; [f895] time.

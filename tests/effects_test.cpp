@@ -135,8 +135,10 @@ int main(int argc, char** argv) {
   d.game(LOAD, 40);
   check(d.play(4) > 1.05 * fast, "a hard turn is not heard");
   d.game(LOAD, 10);
+  d.game(SPEED, 4000);  // at full speed the wind is as loud
+  const double dry = d.play(4);
   d.game(FLAGS, 2);
-  check(d.play(4) > 1.2 * fast, "the afterburner is not heard");
+  check(d.play(4) > 1.2 * dry, "the afterburner is not heard");
   d.game(FLAGS, 0);
   d.play(2);
   d.channel(0, 13);  // an explosion on the engine's channel
@@ -155,10 +157,29 @@ int main(int argc, char** argv) {
   check(slow_wind > 10 && d.play(4) > 5 * slow_wind, "the wind does not follow the speed");
   check(d.bright() > 1.5 * murmur, "the wind does not get brighter with speed");
   check(d.unsteady() < .05, "the wind goes up and down by " + std::to_string(d.unsteady()));
+  d.game(SPEED, 2000);
+  constexpr uint32_t BRAKES_FLAPS = 0xFF7D + 1, GEAR = 0xFF7F;
+  const double clean = d.play(4);
+  d.game(GEAR, 2);
+  const double gear = d.play(8);
+  check(gear > 1.1 * clean, "the gear is not heard");
+  d.game(BRAKES_FLAPS, 0x202);  // flaps and gear
+  const double flaps = d.play(8);
+  check(flaps > 1.05 * gear, "the flaps are not heard");
+  d.game(BRAKES_FLAPS - 1, 0x202);  // brakes and flaps
+  check(d.play(8) > 1.05 * flaps, "the brakes are not heard");
+  d.game(BRAKES_FLAPS - 1, 0);
+  d.game(GEAR, 0);
   d.game(SPEED, 0);
   check(d.play(4) < slow_wind, "there is wind without speed");
   d.channel(0, 0);
   check(d.play(4) == 0, "the wind does not stop");
+  d.game(GEAR, 2);
+  check(d.play(1) == 0, "the gear moves without a key");
+  d.effects.start(16, 0);
+  d.game(GEAR, 0);
+  check(d.play(2) > 300, "the gear does not move");
+  check(d.play(4) == 0, "the gear moves forever");
 
   d.effects.start(13, 100);
   check(d.play(1) > 300, "an explosion is not heard");

@@ -28,13 +28,14 @@ struct JetState {
   float speed = 0;       // of the plane, 1 is 800 knots
   float burner = 0;      // afterburner, 0 to 1
   float load = 0;        // g more or less than 1
+  float gear = 0, flaps = 0, brakes = 0;  // 1 when they are out
 };
 
 class Effects {
 public:
-  // The numbers are the game's, except for the last.
+  // The numbers are the game's, except for the last four.
   static constexpr int WIND = 1, ENGINE_OUTSIDE = 2, ENGINE_INSIDE = 3, THREAT = 4, EJECT_ALARM = 27,
-                       AFTERBURNER = 31, COUNT = 32;
+                       AFTERBURNER = 31, GEAR = 32, FLAPS = 33, BRAKES = 34, COUNT = 35;
   // Of the file with a replacement, without ".wav"; null for 0, which means silence.
   static const char* name(int effect);
   static bool loops(int effect);
@@ -82,6 +83,10 @@ private:
   JetState flight_;
   Filter canopy_;          // between the cockpit and sounds from outside
   float outside_ = 0;      // follows the view
+  void levers(const uint8_t* game, size_t frames);
+
+  int levers_ = -1;        // gear, flaps and brakes as they were; -1 is unknown
+  size_t key_ = 0;         // samples left in which a lever may follow a key
   size_t quiet_ = 0;       // samples since the engine's channel fell silent
   double next_beep_ = 0;   // of the threat warning, in samples
   float volume_ = 0;       // follows the game's own switch
