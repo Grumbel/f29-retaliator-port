@@ -185,12 +185,21 @@ inline void eye_projection(const EyeView& e, double out[9]) {
 // The view of the 3D cockpit on a monitor: one eye at the pilot's place, looking
 // `yaw` to the right and `pitch` up (radians). The middle of the picture is below
 // the horizon, as in the game, so that the instruments are in view.
-inline HeadView monitor_view(double yaw, double pitch, int width, int height) {
-  constexpr double UP = .32, DOWN = .84;  // tangents
-  const double side = std::atan((UP + DOWN) / 2 * width / std::max(height, 1));
+// `fov` is the horizontal field of view of a 16:9 picture, in radians. A wider
+// picture shows more at the sides; one narrower than 4:3 as much as 4:3 does, and
+// more above and below.
+inline HeadView monitor_view(double yaw, double pitch, int width, int height, double fov) {
+  constexpr double MOST = 3.7;                // to the side; HeadView::tan_h ends at 4
+  constexpr double BELOW = .26, FULL = .58;   // tangents; closer than FULL, BELOW shrinks too
+  const double aspect = double(std::max(width, 1)) / std::max(height, 1);
+  double half = std::tan(fov / 2) * 9 / 16;   // of the height
+  if (aspect < 4. / 3) half *= 4. / 3 / aspect;
+  half = std::min(half, MOST / aspect);
+  const double below = BELOW * std::min(half / FULL, 1.0), up = half - below, down = half + below;
+  const double side = std::atan(half * aspect);
   const math::Mat pose = math::from_angles(yaw, pitch, 0), poses[2] = {pose, pose};
-  const double fov[4] = {-side, side, std::atan(UP), -std::atan(DOWN)};
-  const double fovs[2][4] = {{fov[0], fov[1], fov[2], fov[3]}, {fov[0], fov[1], fov[2], fov[3]}};
+  const double edge[4] = {-side, side, std::atan(up), -std::atan(down)};
+  const double fovs[2][4] = {{edge[0], edge[1], edge[2], edge[3]}, {edge[0], edge[1], edge[2], edge[3]}};
   const int sizes[2][2] = {{width, height}, {width, height}};
   return math::head_view(poses, fovs, sizes, 0);
 }

@@ -354,14 +354,21 @@ bool Frontend::draw_gl(double later) {
   const bool menu = menu_.open();
   const pilot_card::Frame frame = picture_frame();
   const SDL_FRect game{float(frame.game.x), float(frame.game.y), float(frame.game.w), float(frame.game.h)};
-  gl_->begin(frame.w, frame.h, menu ? game : SDL_FRect{-1.f, -1.f, -1.f, -1.f});
   const bool linear = settings_.filter;
   const bool native = native_->update(later);
   cockpit_shown_ = native && settings_.cockpit && native_->frame().has_panel();
+  if (cockpit_shown_ && !menu) {  // not a picture of the game: it fills the window
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(win_, &w, &h);
+    gl_->begin(std::max(w, 1), std::max(h, 1));
+  } else {
+    gl_->begin(frame.w, frame.h, menu ? game : SDL_FRect{-1.f, -1.f, -1.f, -1.f});
+  }
   const bool looking = update_look();
   if (cockpit_shown_) {
     constexpr double DEGREE = 3.14159265358979323846 / 180;
-    gl_->cockpit(*native_, vr::monitor_view(look_[0] * DEGREE, look_[1] * DEGREE, gl_->area_w(), gl_->area_h()));
+    gl_->cockpit(*native_, vr::monitor_view(look_[0] * DEGREE, look_[1] * DEGREE, gl_->area_w(), gl_->area_h(),
+                                             settings_.fov * DEGREE));
   } else if (native) {
     gl_->scene(*native_);
     gl_->image(native_->overlay().data(), 320, FB_H, linear, true);
@@ -632,10 +639,9 @@ MenuPage Frontend::main_page() {
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, m_.platform() == Platform::Pc ? "386" : "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
-  if (!vr_on_) {
-    MenuItem scenes = choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}});
-    // The choices below it come and go.
-    scenes.change = [this, change = scenes.change, at = int(page.items.size())](int step) {
+  // For a choice that others below it depend on: they come and go.
+  auto add_parent = [this, &page](MenuItem item) {
+    item.change = [this, change = item.change, at = int(page.items.size())](int step) {
       change(step);
       const std::string message = menu_.message;
       MenuPage again = main_page();
@@ -643,12 +649,17 @@ MenuPage Frontend::main_page() {
       menu_.replace(std::move(again));
       menu_.message = message;
     };
-    page.items.push_back(std::move(scenes));
-  }
+    page.items.push_back(std::move(item));
+  };
+  if (!vr_on_) add_parent(choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}}));
   if (settings_.native || vr_on_) {
     page.items.push_back(choice("  Motion", settings_.smooth, {{0, "original steps"}, {1, "smooth"}}));
     page.items.push_back(choice("  View distance", settings_.distance, {{1, "original"}, {2, "2x"}, {4, "4x"}, {8, "8x"}}));
-    if (gl_ && !vr_on_) page.items.push_back(choice("  Cockpit", settings_.cockpit, {{0, "original"}, {1, "3D"}}));
+    if (gl_ && !vr_on_) {
+      add_parent(choice("  Cockpit", settings_.cockpit, {{0, "original"}, {1, "3D"}}));
+      if (settings_.cockpit)
+        page.items.push_back(choice("  Field of view", settings_.fov, {{60, "60 degrees"}, {70, "70 degrees"}, {80, "80 degrees"}, {90, "90 degrees"}, {100, "100 degrees"}, {110, "110 degrees"}, {120, "120 degrees"}}));
+    }
   }
   if (vr_on_) {
     page.items.push_back({

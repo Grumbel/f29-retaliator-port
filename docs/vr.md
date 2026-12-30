@@ -77,7 +77,10 @@ stick) to look around.
 
 * **On a monitor:** `GlView::cockpit` draws the same scene, cockpit and HUD as one
   eye of `vr::monitor_view`, whose picture reaches further down than up, as in the
-  game, so that the displays are in view.
+  game, so that the displays are in view. It fills the window. The field of view
+  (`fov` in the settings) is that across 16:9 and sets the height of the picture; the
+  width follows from the window, but is never less than that of 4:3. With the menu open
+  the cockpit is only in the game's part of the picture.
 * **Menu:** `vr::facing_quad` places its panels (`Frontend::draw_vr_menu`).
 
 ## Testing without a headset

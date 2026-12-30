@@ -16,6 +16,7 @@ struct Settings {
   int smooth = 1;    // these move between the steps of the game
   int distance = 4;  // how far one can see in them, multiple of the original
   int cockpit = 0;   // with these, on a monitor: 0 = original picture, 1 = 3D cockpit
+  int fov = 90;      // of the 3D cockpit on a monitor: degrees across a 16:9 window
   int filter = 0;    // picture: 0 = sharp pixels, 1 = smoothed
 
   // Calls f(key, value, least, most) for each.
@@ -25,6 +26,7 @@ struct Settings {
     f("smooth", smooth, 0, 1);
     f("distance", distance, 1, 8);
     f("cockpit", cockpit, 0, 1);
+    f("fov", fov, 60, 120);
     f("filter", filter, 0, 1);
   }
 

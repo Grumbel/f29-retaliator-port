@@ -104,6 +104,9 @@ original resolution). HUD and menus stay as they are. Then there are more choice
   (see [docs/vr.md](docs/vr.md)), with working displays, stick and levers. Hold the
   right mouse button, or the left trigger and use the right stick, to look around;
   let go to look ahead again. F2, F3 and F4 still show the original pictures.
+  It fills the whole window, and a wider one shows more at the sides.
+- "Field of view" (with the 3D cockpit): 60 to 120 degrees, measured across a 16:9
+  window. Below 90 the displays are partly out of view.
 
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.

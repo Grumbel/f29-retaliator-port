@@ -97,15 +97,28 @@ int main() {
     check(near(math::yaw_of(q), 90 * deg), "quaternion yaw");
   }
   {  // The 3D cockpit on a monitor: square pixels, and more below the horizon than above.
-    const HeadView h = monitor_view(0, 0, 1024, 600);
+    const HeadView h = monitor_view(0, 0, 1024, 600, 90 * deg);
     const EyeView& e = h.eye[0];
     to_head(h, ahead, v);
     check(near(v[2], 1), "the monitor's view is straight ahead");
     check(e.width == 1024 && e.height == 600 && near(e.tan_left, -e.tan_right) && -e.tan_down > e.tan_up, "monitor frustum");
     check(near((e.tan_right - e.tan_left) / 1024, (e.tan_up - e.tan_down) / 600), "monitor pixels are square");
-    const HeadView right = monitor_view(90 * deg, 0, 1024, 600);
+    const HeadView right = monitor_view(90 * deg, 0, 1024, 600, 90 * deg);
     to_head(right, ahead, v);
     check(near(v[0], 1) && near(v[2], 0), "looking right on a monitor");
+    auto tall = [](const EyeView& of) { return of.tan_up - of.tan_down; };
+    const EyeView hd = monitor_view(0, 0, 1920, 1080, 90 * deg).eye[0], wide = monitor_view(0, 0, 2560, 1080, 90 * deg).eye[0];
+    check(near(hd.tan_right, 1), "90 degrees across 16:9");
+    check(near(wide.tan_up, hd.tan_up) && near(wide.tan_down, hd.tan_down) && wide.tan_right > 1.3f, "a wide window adds the sides");
+    const EyeView old = monitor_view(0, 0, 800, 600, 90 * deg).eye[0], narrow = monitor_view(0, 0, 600, 900, 90 * deg).eye[0];
+    check(near(tall(old), tall(hd)) && near(narrow.tan_right, old.tan_right) && tall(narrow) > tall(old), "a narrow window keeps the width of 4:3");
+    for (int angle = 60; angle <= 120; angle += 10)
+      for (int width : {600, 1920, 3840, 8000}) {
+        const HeadView any = monitor_view(0, 0, width, 1080, angle * deg);
+        const EyeView& of = any.eye[0];
+        check(of.tan_up > 0 && of.tan_right < any.tan_h && near((of.tan_right - of.tan_left) / float(width), tall(of) / 1080),
+              "horizon in view, square pixels and nothing culled at any field of view");
+      }
   }
   {  // Panels in the cockpit: at their distance, facing the eye, not mirrored.
     for (const auto [yaw, pitch] : {std::pair{0.0, 0.0}, {38 * deg, 0.0}, {-38 * deg, 0.0}, {0.0, -45 * deg}}) {

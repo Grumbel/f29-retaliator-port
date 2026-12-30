@@ -98,13 +98,24 @@ cat > "$tmp/monitor.txt" <<EOF
 46 quit
 EOF
 timeout 120 "$f29" --fast --no-save --size 1024x600 --script "$tmp/monitor.txt" "$disk" > "$tmp/monitor.log" 2>&1 & pids+=($!)
+
+cat > "$tmp/wide.txt" <<EOF
+0 load $state
+0 set native 1
+0 set cockpit 1
+20 view $tmp/wide.ppm
+20 set fov 120
+20 view $tmp/wide_120.ppm
+21 quit
+EOF
+timeout 120 "$f29" --fast --no-save --size 1400x600 --script "$tmp/wide.txt" "$disk" > "$tmp/wide.log" 2>&1 & pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || { tail -n 3 "$tmp"/*.log >&2; exit 1; }; done
 
 # VR rendering must not affect guest RAM at all.
 cmp "$tmp/ref.ram" "$tmp/vr.ram"
 cmp "$tmp/ref.ram" "$tmp/monitor.ram"
 
-python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" "$tmp/menu.ppm" "$tmp/monitor.ppm" "$tmp/monitor_down.ppm" <<'EOF'
+python3 - "$tmp/ahead_mono.ppm" "$tmp/ahead_3d.ppm" "$tmp/hybrid.ppm" "$tmp/right_3d.ppm" "$tmp/up_3d.ppm" "$tmp/down_idle.ppm" "$tmp/down_stick.ppm" "$tmp/lamps.ppm" "$tmp/menu.ppm" "$tmp/monitor.ppm" "$tmp/monitor_down.ppm" "$tmp/wide.ppm" "$tmp/wide_120.ppm" <<'EOF'
 import sys
 
 def ppm(path):
@@ -192,6 +203,16 @@ assert sum(is_white(monitor(x, y)) for y in range(60, 270) for x in range(380, 6
 assert sum(is_green(monitor(x, y)) for y in range(400, 580) for x in range(670, 900)) > 500, "no radar on the monitor"
 def reds(view): return sum(is_red(view(x, y)) for y in range(100, 600, 2) for x in range(400, 620, 2))
 assert reds(down) > 20, "no stick when looking down on the monitor"
+
+# 10. A wide window is filled to both sides; a larger field of view makes the displays smaller.
+w, h, wide = ppm(sys.argv[12])
+_, _, wide_120 = ppm(sys.argv[13])
+assert (w, h) == (1400, 600), f"unexpected wide size {w}x{h}"
+for x0 in (0, w - 40):
+    n = sum(max(wide(x, y)) > 20 for y in range(0, h, 4) for x in range(x0, x0 + 40, 4))
+    assert n > 750, f"the wide window has a black border at {x0} ({n} px)"
+def greens(view): return sum(is_green(view(x, y)) for y in range(0, h, 2) for x in range(0, w, 2))
+assert 0 < greens(wide_120) < greens(wide) * .6, "the field of view does not change the picture"
 
 print(f"VR checks OK: HUD {len(hud_pts)} px at infinity (0 disparity), RWR disp {rwr_disp}px, "
       f"left MFD disp {left_mfd_disp}px, hybrid disp {hyb_disp}px, stick button x={cx_idle:.1f}->{cx_stick:.1f}")
