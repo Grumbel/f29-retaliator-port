@@ -113,8 +113,9 @@ int main(int argc, char** argv) {
   check(!pc::Effects::found(d.ram.data(), PROGRAM + 1), "a driver is found where there is none");
   check(d.play(1) == 0, "there is sound without an effect");
 
-  constexpr uint32_t THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, FLAGS = 0xFB3A, VIEW = 0xA720;
+  constexpr uint32_t THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, HEIGHT = 0x5115, FLAGS = 0xFB3A, VIEW = 0xA720;
   d.game(LOAD, 10);
+  d.game(HEIGHT, 2520);  // 10000 feet
   d.channel(0, pc::Effects::ENGINE_INSIDE);
   const double idle = d.play(4);
   d.game(THROTTLE, 500);
@@ -128,11 +129,11 @@ int main(int argc, char** argv) {
   const double blast = d.play(4);
   check(d.bright() > 3 * inside, "the cockpit does not muffle the engine");
   check(blast > 1.5 * muffled, "the engine is not louder from outside");
-  d.effects.set_engine_volume(.2f);
+  d.effects.set_volumes({.engine = .2f});
   check(d.play(2) < .5 * blast, "the volume of the engine does not change");
-  d.effects.set_engine_volume(0);
+  d.effects.set_volumes({.engine = 0});
   check(d.play(2) == 0, "the engine cannot be switched off");
-  d.effects.set_engine_volume(.6f);
+  d.effects.set_volumes({});
   d.game(VIEW, 0);
   d.channel(0, pc::Effects::ENGINE_INSIDE);
   d.game(SPEED, 6400);
@@ -164,8 +165,14 @@ int main(int argc, char** argv) {
   check(d.bright() > 1.5 * murmur, "the wind does not get brighter with speed");
   check(d.unsteady() < .05, "the wind goes up and down by " + std::to_string(d.unsteady()));
   d.game(SPEED, 2000);
+  const double middle = d.play(4);
+  d.game(HEIGHT, 10020);  // 40000 feet
+  check(d.play(8) < .5 * middle, "the wind is not quieter far up");
+  d.game(HEIGHT, 25);
+  check(d.play(8) > 1.5 * middle, "the wind is not louder near the ground");
+  d.game(HEIGHT, 2520);
   constexpr uint32_t BRAKES_FLAPS = 0xFF7D + 1, GEAR = 0xFF7F;
-  const double clean = d.play(4);
+  const double clean = d.play(8);
   d.game(GEAR, 2);
   const double gear = d.play(8);
   check(gear > 1.1 * clean, "the gear is not heard");
@@ -190,6 +197,11 @@ int main(int argc, char** argv) {
   d.effects.start(13, 100);
   check(d.play(1) > 300, "an explosion is not heard");
   check(d.play(6) == 0, "an explosion does not end");
+  d.effects.set_volumes({.weapons = 0});
+  d.effects.start(13, 100);
+  check(d.play(1) == 0, "explosions cannot be switched off");
+  d.effects.set_volumes({});
+  d.effects.forget();
   d.channel(1, pc::Effects::THREAT, 64);
   check(d.play(1) > 100, "the threat warning is not heard");
   d.channel(1, 0);

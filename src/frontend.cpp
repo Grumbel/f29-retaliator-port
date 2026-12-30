@@ -609,8 +609,11 @@ void Frontend::apply_settings() {
   native_->configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance});
   if (auto* pc = dynamic_cast<pc::Machine*>(&m_)) {
     pc->set_new_effects(settings_.effects != 0);
-    pc->effects().set_engine_volume(float(settings_.engine_volume) / 100);
+    const auto part = [](int percent) { return float(percent) / 100; };
+    pc->set_volumes(part(settings_.music_volume), part(settings_.speaker_volume));
+    pc->effects().set_volumes({part(settings_.engine_volume), part(settings_.weapon_volume), part(settings_.cockpit_volume)});
   }
+  if (audio_) SDL_SetAudioStreamGain(audio_, float(settings_.volume) / 100);
 }
 
 // Files of the user replace the new sound effects of the DOS version.
@@ -653,13 +656,27 @@ MenuItem Frontend::choice(const char* text, int& value, std::vector<std::pair<in
   item.change = [this, options, index, &value](int step) {
     const int n = int(options.size());
     value = options[size_t((index() + step + n) % n)].first;
-    apply_settings();
-    if (!settings_path_.empty()) {
-      if (!settings_.save(settings_path_)) menu_.message = "Cannot write " + settings_path_.string();
-      else persist_files();
-    }
+    settings_changed();
   };
   return item;
+}
+
+MenuItem Frontend::percent(const char* text, int& value) {
+  return {
+      .text = text,
+      .value = [&value] { return value ? std::to_string(value) + "%" : std::string("off"); },
+      .change = [this, &value](int step) {
+        value = std::clamp((value / 5 + step) * 5, 0, 100);
+        settings_changed();
+      },
+  };
+}
+
+void Frontend::settings_changed() {
+  apply_settings();
+  if (settings_path_.empty()) return;
+  if (!settings_.save(settings_path_)) menu_.message = "Cannot write " + settings_path_.string();
+  else persist_files();
 }
 
 void Frontend::toggle_fullscreen() {
@@ -684,6 +701,7 @@ MenuPage Frontend::main_page() {
   page.items.push_back({.text = "Continue", .select = [this] { menu_.close(); }});
   page.items.push_back({.text = "Save...", .select = [this] { open_slots(true); }});
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
+  page.items.push_back({.text = "Sound...", .select = [this] { menu_.push(sound_page()); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, m_.platform() == Platform::Pc ? "386" : "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
   // For a choice that others below it depend on: they come and go.
@@ -698,11 +716,6 @@ MenuPage Frontend::main_page() {
     };
     page.items.push_back(std::move(item));
   };
-  if (m_.platform() == Platform::Pc) {
-    add_parent(choice("Sound effects", settings_.effects, {{0, "original"}, {1, "new"}}));
-    if (settings_.effects)
-      page.items.push_back(choice("  Engine and wind", settings_.engine_volume, {{0, "off"}, {20, "20%"}, {40, "40%"}, {60, "60%"}, {80, "80%"}, {100, "100%"}}));
-  }
   if (!vr_on_) add_parent(choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}}));
   if (settings_.native || vr_on_) {
     page.items.push_back(choice("  Motion", settings_.smooth, {{0, "original steps"}, {1, "smooth"}}));
@@ -757,6 +770,31 @@ MenuPage Frontend::main_page() {
   page.items.push_back(choice("Pixels", settings_.filter, {{0, "sharp"}, {1, "smoothed"}}));
   if (win_) page.items.push_back({.text = "Full screen on / off", .select = [this] { toggle_fullscreen(); }});
   page.items.push_back({.text = "Quit", .select = [this] { quit_ = true; }});
+  return page;
+}
+
+MenuPage Frontend::sound_page() {
+  MenuPage page{"SOUND", {}};
+  page.items.push_back(percent("Volume", settings_.volume));
+  if (m_.platform() != Platform::Pc) return page;
+  page.items.push_back(percent("Music", settings_.music_volume));
+  MenuItem effects = choice("Sound effects", settings_.effects, {{0, "original"}, {1, "new"}});
+  effects.change = [this, change = effects.change, at = int(page.items.size())](int step) {
+    change(step);
+    const std::string message = menu_.message;
+    MenuPage again = sound_page();  // the items below are others now
+    again.at = at;
+    menu_.replace(std::move(again));
+    menu_.message = message;
+  };
+  page.items.push_back(std::move(effects));
+  if (settings_.effects) {
+    page.items.push_back(percent("  Engine and wind", settings_.engine_volume));
+    page.items.push_back(percent("  Weapons and explosions", settings_.weapon_volume));
+    page.items.push_back(percent("  Cockpit and warnings", settings_.cockpit_volume));
+  } else {
+    page.items.push_back(percent("  PC speaker", settings_.speaker_volume));
+  }
   return page;
 }
 
@@ -967,7 +1005,12 @@ void Frontend::key_event(const SDL_KeyboardEvent& e) {
     return;
   }
   if (Menu::Key k; menu_.open() && e.down && !alt && menu_key(sc, k)) { menu_command(k); return; }
-  if (e.repeat) return;
+  if (e.repeat) {
+    // Held arrows go on in the menu, as with a gamepad.
+    Menu::Key k;
+    if (e.down && menu_.open() && !alt && !ctrl && menu_key(sc, k) && k <= Menu::Key::Right) menu_command(k);
+    return;
+  }
   if (e.down && (sc == SDL_SCANCODE_F11 || (sc == SDL_SCANCODE_RETURN && alt))) toggle_fullscreen();
   else if (sc == SDL_SCANCODE_F12) { if (e.down) toggle_menu(); }
   else if (!menu_.open()) input_.key(sc, e.down);

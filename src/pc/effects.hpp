@@ -27,6 +27,7 @@ struct JetState {
   float power = 0;       // throttle, 0 to 1
   float speed = 0;       // of the plane, 1 is 800 knots
   float burner = 0;      // afterburner, 0 to 1
+  float height = 10000;  // above the ground, in feet
   float load = 0;        // g more or less than 1
   float gear = 0, flaps = 0, brakes = 0;  // 1 when they are out
 };
@@ -48,8 +49,9 @@ public:
 
   void set_on(bool on);
   bool on() const { return on_; }
-  // Of the engine, afterburner and wind, next to all others. 1 nearly drowns them.
-  void set_engine_volume(float volume) { engine_volume_ = volume; }
+  // 0 to 1. An engine and wind at 1 nearly drown the others.
+  struct Volumes { float engine = .6f, weapons = 1, cockpit = 1; };
+  void set_volumes(const Volumes& volumes) { volumes_ = volumes; }
   // Something else than the built-in sound, at the sample rate of the machine.
   void replace(int effect, std::vector<float> samples);
   void forget();  // everything that is playing
@@ -77,7 +79,7 @@ private:
 
   int rate_;
   bool on_ = false;
-  float engine_volume_ = .6f;
+  Volumes volumes_;
   std::array<std::vector<float>, COUNT> sounds_;
   std::array<bool, COUNT> replaced_{};
   std::vector<Voice> voices_;

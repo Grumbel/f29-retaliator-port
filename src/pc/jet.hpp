@@ -36,6 +36,7 @@ public:
     follow(now_.air, to.air, .12f);
     follow(now_.burner, to.burner, .25f);
     follow(now_.load, to.load, .4f);
+    follow(now_.height, to.height, .5f);
     follow(now_.gear, to.gear, .8f);
     follow(now_.flaps, to.flaps, .5f);
     follow(now_.brakes, to.brakes, .2f);
@@ -111,6 +112,9 @@ private:
   float wind(float x) {
     const float speed = now_.speed, rough = std::clamp(now_.load, 0.f, 3.f);
     if (speed < 1e-3f) return 0;
+    // Thin air far up is quiet. Just above the ground it is loudest, and comes back from it.
+    const float height = std::max(0.f, now_.height);
+    const float dense = std::exp((10000 - height) / 25000) * (1 + .4f * std::exp(-height / 400));
     const float loud = std::min(1.7f, speed * std::sqrt(speed) * (1 + .25f * rough));
     const float bass = std::tanh(1.8f * even3_(buffet_.low(x, 60 + 60 * speed, .8f) + .5f * body_.band(noise_(), 120 + 80 * speed, .7f)));
     const float turbulence = 1 + (.16f + .05f * rough) * std::tanh(even4_(gust_.band(noise_(), 30 + 50 * speed, 1.5f)));
@@ -118,7 +122,7 @@ private:
     // Brakes and gear shake the plane, about 20 times a second.
     const float shake = std::tanh(even6_(shake_.band(noise_(), 20, 2)));
     const float shaken = 1 + (.55f * now_.brakes + .3f * now_.gear) * shake;
-    return shaken * (loud * (2.6f * bass + view(.85f, .6f) * turbulence * std::tanh(1.5f * air)) + drag(x));
+    return dense * shaken * (loud * (2.6f * bass + view(.85f, .6f) * turbulence * std::tanh(1.5f * air)) + drag(x));
   }
 
   // What hangs out into the air. It is used at low speed, where it must be heard too.

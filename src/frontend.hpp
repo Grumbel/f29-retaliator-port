@@ -89,10 +89,13 @@ private:
   void apply_settings();
   void load_sounds();
   MenuItem choice(const char* text, int& value, std::vector<std::pair<int, const char*>> options);
+  MenuItem percent(const char* text, int& value);
+  void settings_changed();
   void toggle_fullscreen();
   void toggle_menu();
   void open_menu();
   MenuPage main_page();
+  MenuPage sound_page();
   void open_controls();
   void menu_command(Menu::Key key);
   void open_slots(bool saving);

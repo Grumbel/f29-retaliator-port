@@ -117,10 +117,12 @@ void Machine::finish_frame() {
   const std::vector<int16_t>& speaker = pit_.audio;
   audio_.clear();
   opl_.mix(audio_, speaker.size());
+  if (music_volume_ != 1)
+    for (int16_t& v : audio_) v = int16_t(float(v) * music_volume_);
   if (effects_.on() && Effects::found(ram_.data(), program_)) effects_.mix(ram_.data(), program_, audio_, speaker.size());
   else for (size_t i = 0; i < speaker.size(); ++i)
     for (size_t c = 0; c < 2; ++c)
-      audio_[2 * i + c] = int16_t(std::clamp(audio_[2 * i + c] + speaker[i], -32768, 32767));
+      audio_[2 * i + c] = int16_t(std::clamp(audio_[2 * i + c] + int(float(speaker[i]) * speaker_volume_), -32768, 32767));
   if (host_) host_->frame(fb_.data(), audio_.data(), audio_.size() / 2);
   pit_.audio.clear();
 }

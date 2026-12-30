@@ -112,12 +112,14 @@ original resolution). HUD and menus stay as they are. Then there are more choice
   the afterburner, cannon, missile launches, near explosions, damage, a stall and
   on the ground. In VR it is off at first, as it can make sick, and never turns the view.
 
-"Sound effects" (DOS version) chooses between the original ones on the PC speaker and
+"Sound..." in the menu has the volume of everything and, in the DOS version, of the
+music, engine and wind, weapons and explosions, and cockpit and warnings.
+"Sound effects" there chooses between the original ones on the PC speaker and
 new ones; the music stays. The engine is only heard after pressing Q twice: Q goes
 through effects without the engine, none, and all. The new engine follows throttle,
 afterburner and airspeed, and the wind gets much louder and brighter with speed, and louder in hard turns.
 In the cockpit all that comes from outside is muffled; the outside views have the full blast.
-"Engine and wind" sets how loud these are next to all other effects.
+The wind gets weaker with altitude and is loudest just above the ground.
 Gear, flaps and brakes are heard when they move and, in the air stream, as long as they are out. To use other sounds, put WAV files
 into `$XDG_DATA_HOME/f29rx/sounds`, for example `cannon.wav`; the names are in
 `src/pc/effects.cpp`, and `build/effects_test DIRECTORY` writes the built-in ones.

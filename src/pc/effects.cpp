@@ -17,7 +17,7 @@ constexpr uint32_t CHANNEL[2] = {0xE2A, 0xE43}, SWITCH = 0xE62;
 constexpr uint32_t PLAYING = 2, STEP = 0xD;  // in a channel
 // In the segment of the program.
 constexpr uint32_t FLAGS = 0xFB3A, THROTTLE = 0xB43A, SPEED = 0xAE68, LOAD = 0xAB64, VIEW = 0xA720,
-                   BRAKES_OUT = 0xFF7D, FLAPS_OUT = 0xFF7E, GEAR_OUT = 0xFF7F;  // bit 1
+                   HEIGHT = 0x5115, BRAKES_OUT = 0xFF7D, FLAPS_OUT = 0xFF7E, GEAR_OUT = 0xFF7F;  // these three: bit 1
 constexpr double TICKS = 505;  // of the driver, per second
 constexpr size_t MOST_VOICES = 16;
 constexpr int KEY = 16;
@@ -41,6 +41,9 @@ bool jet(int effect) { return effect == Effects::ENGINE_OUTSIDE || effect == Eff
 
 // Happens outside of the plane, and is muffled in the cockpit.
 bool muffled(int effect) { return (effect >= 6 && effect <= 13) || (effect >= 19 && effect <= 21); }
+
+// The others are of the cockpit and the plane.
+bool weapon(int effect) { return muffled(effect) || effect == 28 || effect == 29; }
 
 uint16_t word(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
@@ -130,6 +133,7 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
   if (playing >= WIND && playing <= ENGINE_INSIDE) {
     flight_.power = std::min(1.f, float(word(game + THROTTLE)) / 500);
     flight_.speed = std::min(1.5f, float(word(game + SPEED)) / 6400);
+    flight_.height = 4 * float(int16_t(word(game + HEIGHT))) - 80;  // as the HUD shows it
     flight_.load = std::abs(float(int8_t(game[LOAD])) / 10 - 1);
     const bool burner = playing != WIND && game[FLAGS] & 2;
     flight_.engine = playing != WIND && !replaced_[size_t(playing)];
@@ -174,7 +178,8 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
     const std::vector<float>& sound = sounds_[size_t(v.effect)];
     std::vector<float>& to = muffled(v.effect) ? far_ : sum_;
     const size_t first = std::min(v.delay, frames), n = std::min(frames - first, sound.size() - v.at);
-    for (size_t i = 0; i < n; ++i) to[first + i] += LEVEL[v.effect] * v.gain * sound[v.at + i];
+    const float level = LEVEL[v.effect] * v.gain * (weapon(v.effect) ? volumes_.weapons : volumes_.cockpit);
+    for (size_t i = 0; i < n; ++i) to[first + i] += level * sound[v.at + i];
     v.at += n;
     v.delay -= first;
   }
@@ -182,7 +187,7 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
 
   for (size_t i = 0; i < frames; ++i) {
     outside_ += ((flight_.outside ? 1.f : 0.f) - outside_) / (.05f * float(rate_));
-    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * engine_volume_ * jet_->next(flight_);
+    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * volumes_.engine * jet_->next(flight_);
   }
 
   const float slow = 1 - std::exp(-1.f / (.12f * float(rate_)));
@@ -191,7 +196,7 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
     if (l.gain == 0) l.rate = l.to_rate;
     const std::vector<float>& sound = sounds_[size_t(l.effect)];
     const double length = double(sound.size());
-    const float level = LEVEL[l.effect] * (l.effect == EJECT_ALARM ? 1 : engine_volume_ / .6f);
+    const float level = LEVEL[l.effect] * (l.effect == EJECT_ALARM ? volumes_.cockpit : volumes_.engine / .6f);
     l.at = std::fmod(l.at, length);
     for (float& out : sum_) {
       l.gain += slow * (l.to_gain - l.gain);

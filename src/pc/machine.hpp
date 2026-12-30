@@ -79,6 +79,8 @@ public:
   void watch_video(bool on) { watch_video_ = on; }
   // New sounds instead of the speaker's. Not in savestates.
   void set_new_effects(bool on);
+  // Of the AdLib card and the speaker, 0 to 1. The new effects have their own.
+  void set_volumes(float music, float speaker) { music_volume_ = music; speaker_volume_ = speaker; }
   Effects& effects() { return effects_; }
   const Vga& vga() const { return vga_; }
   // Where the picture in framebuffer() is in the video memory.
@@ -153,6 +155,7 @@ private:
   Pit pit_;
   Opl opl_;
   Effects effects_;
+  float music_volume_ = 1, speaker_volume_ = 1;
   std::array<Pic, 2> pic_;
 
   int line_ = 0;
