@@ -28,9 +28,10 @@ Then copy the disk into `/roms/ports/f29rx/`.
 | X | lock a target |
 | Y | drop the lock |
 | D-pad up / left / down / right | brakes, flaps, gear, level the plane |
-| L3 / R3 | chaff, flare |
+| LB, RB + LB | flare, chaff (also R3, L3) |
 | RB + D-pad left / up / right / down | displays 1, 2, 3, stealth |
-| LB + A / B / X / Y | afterburner, radar range, cycle cockpit views, HUD |
+| RB + A / B / X / Y | afterburner, radar range, cycle cockpit views, HUD |
+| Select, RB + Select | pause, Escape (twice: eject) |
 | Start | the port's menu (savestates, graphics, controls) |
 | Select+Start | quit |
 

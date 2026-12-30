@@ -44,7 +44,7 @@ void usage(FILE* out) {
           "  --disk-speed N       N times the speed of the disk drive (1-100, default 1)\n"
           "  --scale N            window size, about N x 341x200 (default 3)\n"
           "  -g, --geometry WxH   window size in pixels\n"
-          "  -f, --fullscreen     start in full screen (toggle: F11 or Alt+Return)\n"
+          "  -f, --fullscreen     start in full screen (toggle: Alt+Return, Amiga also F11)\n"
           "  --vr                 head-mounted display via OpenXR (or F29_VR_SIM)\n"
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"

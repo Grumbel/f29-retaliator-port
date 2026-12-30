@@ -829,7 +829,7 @@ void Frontend::open_controls() {
   };
   auto plain = [&line](const char* text, const char* value) { line(text, [value] { return std::string(value); }); };
   auto face = [this](SDL_GamepadButton b) { return std::string(face_name(pad_, b)); };
-  auto hold = [this](bool right) { return std::string(shoulder_name(pad_, right, false)); };
+  auto shoulder = [this](bool right) { return std::string(shoulder_name(pad_, right, false)); };
   const bool dos = m_.platform() == Platform::Pc;
   plain("Fly", "left stick, arrows");
   plain("Throttle", "right stick, - and =");
@@ -841,24 +841,26 @@ void Frontend::open_controls() {
   plain("Flaps", "D-pad left, F");
   plain("Landing gear", "D-pad down, G");
   plain(dos ? "Autopilot" : "Level the wings", dos ? "D-pad right, A" : "D-pad right, Home");
-  plain("Chaff", dos ? "left stick click, C" : "left stick click, keypad 0");
-  plain("Flare", dos ? "right stick click, V" : "right stick click, keypad .");
-  line("Displays 1, 2, 3", [hold] { return hold(true) + " + left, up, right"; });
-  line("Stealth", [hold] { return hold(true) + " + down, S"; });
-  line("Afterburner", [face, hold, dos] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_SOUTH) + (dos ? ", Z" : ", 8"); });
-  line("Radar range", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_EAST) + ", R"; });
-  line("Cockpit view", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_WEST) + " cycles F1-F4"; });
-  line("HUD", [face, hold] { return hold(false) + "+" + face(SDL_GAMEPAD_BUTTON_NORTH) + ", H"; });
+  line("Flare", [shoulder, dos] { return shoulder(false) + (dos ? ", V" : ", keypad ."); });
+  line("Chaff", [shoulder, dos] { return shoulder(true) + "+" + shoulder(false) + (dos ? ", C" : ", keypad 0"); });
+  line("Displays 1, 2, 3", [shoulder] { return shoulder(true) + " + left, up, right"; });
+  line("Stealth", [shoulder] { return shoulder(true) + " + down, S"; });
+  line("Afterburner", [face, shoulder, dos] { return shoulder(true) + "+" + face(SDL_GAMEPAD_BUTTON_SOUTH) + (dos ? ", Z" : ", 8"); });
+  line("Radar range", [face, shoulder] { return shoulder(true) + "+" + face(SDL_GAMEPAD_BUTTON_EAST) + ", R"; });
+  line("Cockpit view", [face, shoulder] { return shoulder(true) + "+" + face(SDL_GAMEPAD_BUTTON_WEST) + " cycles F1-F4"; });
+  line("HUD", [face, shoulder] { return shoulder(true) + "+" + face(SDL_GAMEPAD_BUTTON_NORTH) + ", H"; });
   plain("Outside views", dos ? "F5 to F9" : "F5, F6, F9, F10, 4");
   if (dos) plain("Look up, missile", "F11, F12, F10");
   else plain("Ahead, look up, missile", "6, 7, 5");
   if (prompts().look) plain("Look around (hold)", "right mouse, left trigger");
-  plain("Pause, eject", "P, Escape twice");
+  plain("Pause", "Back, P");
+  line("Eject (twice)", [shoulder] { return shoulder(true) + "+Back, Escape"; });
   plain("End on the runway", dos ? "Escape" : "Q");
   if (dos) plain("Displays, sound, detail", "M, Q, D");
   else plain("Joystick, mouse, keys", "J, M, K");
   if (vr_on_) plain("Recentre VR view", "Ctrl+R");
-  plain("This menu", "Start, F12");
+  plain("New or original 3D scenes", "Alt+G");
+  plain("This menu", dos ? "Start, Ctrl+F12" : "Start, F12");
   page.items.push_back({.text = "Gamepad", .value = [this] {
     const char* name = pad_ ? SDL_GetGamepadName(pad_) : nullptr;
     return std::string(name ? name : pad_ ? "connected" : "none").substr(0, 40);
@@ -990,7 +992,7 @@ void Frontend::set_grab(bool on) {
   if (!win_ || grab_ == on) return;
   grab_ = on;
   SDL_SetWindowRelativeMouseMode(win_, on);
-  SDL_SetWindowTitle(win_, on ? (std::string(TITLE) + "  [F12: menu, releases the mouse]").c_str() : TITLE);
+  SDL_SetWindowTitle(win_, on ? (std::string(TITLE) + (m_.platform() == Platform::Pc ? "  [Ctrl+F12: menu, releases the mouse]" : "  [F12: menu, releases the mouse]")).c_str() : TITLE);
   mouse_[0] = mouse_[1] = 0;
   if (!on) { m_.mouse_button(0, false); m_.mouse_button(1, false); }
 }
@@ -1035,8 +1037,16 @@ void Frontend::key_event(const SDL_KeyboardEvent& e) {
     if (e.down && menu_.open() && !alt && !ctrl && menu_key(sc, k) && k <= Menu::Key::Right) menu_command(k);
     return;
   }
-  if (e.down && (sc == SDL_SCANCODE_F11 || (sc == SDL_SCANCODE_RETURN && alt))) toggle_fullscreen();
-  else if (sc == SDL_SCANCODE_F12) { if (e.down) toggle_menu(); }
+  if (e.down && alt && e.key == SDLK_G && !vr_on_) {
+    settings_.native = !settings_.native;
+    apply_settings();
+    if (!settings_.save(settings_path_)) menu_.message = "Cannot write " + settings_path_.string();
+    return;
+  }
+  // The DOS version has views on F11 and F12.
+  const bool dos = m_.platform() == Platform::Pc;
+  if (e.down && ((sc == SDL_SCANCODE_F11 && !dos) || (sc == SDL_SCANCODE_RETURN && alt))) toggle_fullscreen();
+  else if (sc == SDL_SCANCODE_F12 && (!dos || ctrl || menu_.open())) { if (e.down) toggle_menu(); }
   else if (!menu_.open()) input_.key(sc, e.down);
 }
 

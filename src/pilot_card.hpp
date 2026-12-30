@@ -185,7 +185,7 @@ inline void column(ui::Canvas& d, ui::Rect panel, const Pad& pad, bool flight) {
              {"ls", "Fly", "arrows"}, {"rs", "Throttle", "- ="}, {"rt", "Fire", "Space"},
              {"south", "Fire", nullptr}, {"east", "Weapon", "Return"}, {"west", "Target", "T"},
              {"north", "Drop lock", pad.dos ? "Backsp" : "X"},
-             {"l3", "Chaff", pad.dos ? "C" : "Kp 0"}, {"r3", "Flare", pad.dos ? "V" : "Kp ."}}) row(r);
+             {"lb", "Flare", pad.dos ? "V" : "Kp ."}}) row(r);
     if (pad.look) {
       head("HOLD TO LOOK AROUND");
       row({"lt", "Look", "right mouse"});
@@ -197,9 +197,9 @@ inline void column(ui::Canvas& d, ui::Rect panel, const Pad& pad, bool flight) {
     head(pad.family == Pad::Family::PlayStation ? "HOLD R1" : pad.family == Pad::Family::Nintendo ? "HOLD R" : "HOLD RB");
     for (const Row& r : std::initializer_list<Row>{
              {"left", "MFD 1", "1"}, {"up", "MFD 2", "2"}, {"right", "MFD 3", "3"}, {"down", "Stealth", "S"}}) row(r);
-    head(pad.family == Pad::Family::PlayStation ? "HOLD L1" : pad.family == Pad::Family::Nintendo ? "HOLD L" : "HOLD LB");
     for (const Row& r : std::initializer_list<Row>{
-             {"south", "Burner", pad.dos ? "Z" : "8"}, {"east", "Radar", "R"}, {"west", "View", "F1-F4"}, {"north", "HUD", "H"}}) row(r);
+             {"south", "Burner", pad.dos ? "Z" : "8"}, {"east", "Radar", "R"}, {"west", "View", "F1-F4"}, {"north", "HUD", "H"},
+             {"lb", "Chaff", pad.dos ? "C" : "Kp 0"}}) row(r);
   }
 
   const char* note = flight

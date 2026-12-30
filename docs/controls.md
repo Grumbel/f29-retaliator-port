@@ -205,8 +205,9 @@ Cursor keys are sent as those raw keys and, at the same time, as the joystick.
 Right Ctrl is only the joystick fire (it has no raw code). The port drops a
 direction when both of a pair are held. F12, or Start or Guide on a gamepad,
 opens the port's menu and releases the mouse; click the window to give the
-mouse back. F11, or Alt+Return, toggles full screen. Neither of those reaches
-the game.
+mouse back. F11, or Alt+Return, toggles full screen, and Alt+G switches the 3D
+scenes. None of those reaches the game. The DOS version has views on F11 and F12, so
+there they belong to the game, and the menu is on Ctrl+F12.
 
 While the menu is open the game waits. The emulated screen stays at the top of
 the window, and a card fills the left of the window, the right of it, and the
@@ -230,11 +231,11 @@ head instead of moving the throttle, and the right mouse button does the same wi
 the mouse. Neither reaches the game then. Letting go looks ahead again. Without
 that cockpit the left trigger is not used.
 
-LB and RB are shifts and send no key by themselves. The shift counts only when
+RB is the shift and sends no key by itself. It counts only when
 it is already held and the other button then goes down. Letting the shift go,
 or pressing it while the other button is held, does not change that button.
 
-LB and the west button walk the cockpit views. Each press sends the next of
+RB and the west button walk the cockpit views. Each press sends the next of
 F1, F2, F3 and F4, and then F1 again.
 
 The letters below are the Xbox arrangement. On a PlayStation pad the same
@@ -251,13 +252,15 @@ position, not by that label.
 | Y (north) | X, drop the lock |
 | D-pad up, left, down | B brakes, F flaps, G gear |
 | D-pad right | Help (Home), level the wings |
-| left stick button | keypad `0`, chaff |
-| right stick button | keypad `.`, flare |
+| LB, right stick button | keypad `.`, flare |
+| RB + LB, left stick button | keypad `0`, chaff |
+| Back | P, pause |
+| RB + Back | Escape, twice to eject |
 | right stick up, down | `=` and `-`, throttle |
 | RB + D-pad left, up, right | `1`, `2`, `3`, the three displays |
 | RB + D-pad down | S, stealth |
-| LB + A, B, Y | `8` afterburner, R radar range, H HUD |
-| LB + X | F1, then F2, F3, F4, then F1 |
+| RB + A, B, Y | `8` afterburner, R radar range, H HUD |
+| RB + X | F1, then F2, F3, F4, then F1 |
 
 In the port's own menu the left stick and the D-pad move, the south button
 selects, the east button goes back and the west button deletes.

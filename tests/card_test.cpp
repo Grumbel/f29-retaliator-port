@@ -74,35 +74,36 @@ bool arrow_points(const std::vector<uint32_t>& px, int stride, int ix, int iy, i
 
 int bindings() {
   using B = Input::Binding;
-  auto is = [](int button, bool lb, bool rb, int view, B::Act act, SDL_Scancode key) {
-    const B b = Input::binding(button, lb, rb, view);
+  auto is = [](int button, bool rb, int view, B::Act act, SDL_Scancode key) {
+    const B b = Input::binding(button, rb, view);
     return b.act == act && b.key == key;
   };
   const auto fire = B::Act::Fire, key = B::Act::Key, none = B::Act::None, view = B::Act::View;
-  if (!is(SDL_GAMEPAD_BUTTON_SOUTH, false, false, 0, fire, SDL_SCANCODE_UNKNOWN)) return fail("south does not fire");
-  if (!is(SDL_GAMEPAD_BUTTON_EAST, false, false, 0, key, SDL_SCANCODE_RETURN)) return fail("east is not the next weapon");
-  if (!is(SDL_GAMEPAD_BUTTON_WEST, false, false, 0, key, SDL_SCANCODE_T)) return fail("west does not lock");
-  if (!is(SDL_GAMEPAD_BUTTON_NORTH, false, false, 0, key, SDL_SCANCODE_X)) return fail("north does not drop the lock");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_UP, false, false, 0, key, SDL_SCANCODE_B)) return fail("pad up is not the brakes");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_DOWN, false, false, 0, key, SDL_SCANCODE_G)) return fail("pad down is not the gear");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false, false, 0, key, SDL_SCANCODE_F)) return fail("pad left is not the flaps");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false, false, 0, key, SDL_SCANCODE_HOME)) return fail("pad right does not level the wings");
-  if (!is(SDL_GAMEPAD_BUTTON_LEFT_STICK, false, false, 0, key, SDL_SCANCODE_KP_0)) return fail("left stick click is not chaff");
-  if (!is(SDL_GAMEPAD_BUTTON_RIGHT_STICK, false, false, 0, key, SDL_SCANCODE_KP_PERIOD)) return fail("right stick click is not the flare");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false, true, 0, key, SDL_SCANCODE_1)) return fail("RB+left is not MFD 1");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_UP, false, true, 0, key, SDL_SCANCODE_2)) return fail("RB+up is not MFD 2");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false, true, 0, key, SDL_SCANCODE_3)) return fail("RB+right is not MFD 3");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_DOWN, false, true, 0, key, SDL_SCANCODE_S)) return fail("RB+down is not stealth");
-  if (!is(SDL_GAMEPAD_BUTTON_DPAD_UP, true, false, 0, key, SDL_SCANCODE_B)) return fail("LB changes the D-pad");
-  if (!is(SDL_GAMEPAD_BUTTON_SOUTH, true, false, 0, key, SDL_SCANCODE_8)) return fail("LB+south is not the afterburner");
-  if (!is(SDL_GAMEPAD_BUTTON_EAST, true, false, 0, key, SDL_SCANCODE_R)) return fail("LB+east is not the radar");
-  if (!is(SDL_GAMEPAD_BUTTON_WEST, true, false, 0, view, SDL_SCANCODE_F1)) return fail("LB+west does not start at the front view");
-  if (!is(SDL_GAMEPAD_BUTTON_WEST, true, false, 2, view, SDL_SCANCODE_F3)) return fail("LB+west does not walk the views");
-  if (!is(SDL_GAMEPAD_BUTTON_WEST, true, false, 4, view, SDL_SCANCODE_F1)) return fail("the view cycle does not wrap");
-  if (!is(SDL_GAMEPAD_BUTTON_NORTH, true, false, 0, key, SDL_SCANCODE_H)) return fail("LB+north is not the HUD");
-  if (!is(SDL_GAMEPAD_BUTTON_SOUTH, false, true, 0, fire, SDL_SCANCODE_UNKNOWN)) return fail("RB changes the face buttons");
-  if (!is(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false, false, 0, none, SDL_SCANCODE_UNKNOWN)) return fail("LB sends a key on its own");
-  if (!is(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true, true, 0, none, SDL_SCANCODE_UNKNOWN)) return fail("RB sends a key on its own");
+  if (!is(SDL_GAMEPAD_BUTTON_SOUTH, false, 0, fire, SDL_SCANCODE_UNKNOWN)) return fail("south does not fire");
+  if (!is(SDL_GAMEPAD_BUTTON_EAST, false, 0, key, SDL_SCANCODE_RETURN)) return fail("east is not the next weapon");
+  if (!is(SDL_GAMEPAD_BUTTON_WEST, false, 0, key, SDL_SCANCODE_T)) return fail("west does not lock");
+  if (!is(SDL_GAMEPAD_BUTTON_NORTH, false, 0, key, SDL_SCANCODE_X)) return fail("north does not drop the lock");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_UP, false, 0, key, SDL_SCANCODE_B)) return fail("pad up is not the brakes");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_DOWN, false, 0, key, SDL_SCANCODE_G)) return fail("pad down is not the gear");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_LEFT, false, 0, key, SDL_SCANCODE_F)) return fail("pad left is not the flaps");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, false, 0, key, SDL_SCANCODE_HOME)) return fail("pad right does not level the wings");
+  if (!is(SDL_GAMEPAD_BUTTON_LEFT_STICK, false, 0, key, SDL_SCANCODE_KP_0)) return fail("left stick click is not chaff");
+  if (!is(SDL_GAMEPAD_BUTTON_RIGHT_STICK, false, 0, key, SDL_SCANCODE_KP_PERIOD)) return fail("right stick click is not the flare");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_LEFT, true, 0, key, SDL_SCANCODE_1)) return fail("RB+left is not MFD 1");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_UP, true, 0, key, SDL_SCANCODE_2)) return fail("RB+up is not MFD 2");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true, 0, key, SDL_SCANCODE_3)) return fail("RB+right is not MFD 3");
+  if (!is(SDL_GAMEPAD_BUTTON_DPAD_DOWN, true, 0, key, SDL_SCANCODE_S)) return fail("RB+down is not stealth");
+  if (!is(SDL_GAMEPAD_BUTTON_SOUTH, true, 0, key, SDL_SCANCODE_8)) return fail("RB+south is not the afterburner");
+  if (!is(SDL_GAMEPAD_BUTTON_EAST, true, 0, key, SDL_SCANCODE_R)) return fail("RB+east is not the radar");
+  if (!is(SDL_GAMEPAD_BUTTON_WEST, true, 0, view, SDL_SCANCODE_F1)) return fail("RB+west does not start at the front view");
+  if (!is(SDL_GAMEPAD_BUTTON_WEST, true, 2, view, SDL_SCANCODE_F3)) return fail("RB+west does not walk the views");
+  if (!is(SDL_GAMEPAD_BUTTON_WEST, true, 4, view, SDL_SCANCODE_F1)) return fail("the view cycle does not wrap");
+  if (!is(SDL_GAMEPAD_BUTTON_NORTH, true, 0, key, SDL_SCANCODE_H)) return fail("RB+north is not the HUD");
+  if (!is(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false, 0, key, SDL_SCANCODE_KP_PERIOD)) return fail("LB is not the flare");
+  if (!is(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true, 0, key, SDL_SCANCODE_KP_0)) return fail("RB+LB is not chaff");
+  if (!is(SDL_GAMEPAD_BUTTON_BACK, false, 0, key, SDL_SCANCODE_P)) return fail("back does not pause");
+  if (!is(SDL_GAMEPAD_BUTTON_BACK, true, 0, key, SDL_SCANCODE_ESCAPE)) return fail("RB+back is not Escape");
+  if (!is(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true, 0, none, SDL_SCANCODE_UNKNOWN)) return fail("RB sends a key on its own");
   if (Input::throttle_direction(0) || Input::throttle_direction(-10000) || Input::throttle_direction(10000))
     return fail("the throttle dead zone is wrong");
   if (Input::throttle_direction(-10001) != 1 || Input::throttle_direction(32767) != -1)

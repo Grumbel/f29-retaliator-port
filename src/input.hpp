@@ -21,34 +21,27 @@ public:
 
   static constexpr int BUTTONS = SDL_GAMEPAD_BUTTON_COUNT;
 
-  // What one gamepad button sends. LB and RB are shifts: RB changes the D-pad,
-  // LB changes the face buttons. A shift applies only when it is already held.
+  // What one gamepad button sends. RB is the shift, which applies only when it is
+  // already held.
   struct Binding {
     enum class Act { None, Fire, Key, View };
     Act act = Act::None;
     SDL_Scancode key = SDL_SCANCODE_UNKNOWN;
   };
 
-  static Binding binding(int button, bool lb, bool rb, int view = 0) {
-    const bool dpad = button == SDL_GAMEPAD_BUTTON_DPAD_UP || button == SDL_GAMEPAD_BUTTON_DPAD_DOWN
-        || button == SDL_GAMEPAD_BUTTON_DPAD_LEFT || button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
-    const bool face = button == SDL_GAMEPAD_BUTTON_SOUTH || button == SDL_GAMEPAD_BUTTON_EAST
-        || button == SDL_GAMEPAD_BUTTON_WEST || button == SDL_GAMEPAD_BUTTON_NORTH;
-    if (dpad && rb) {
+  static Binding binding(int button, bool rb, int view = 0) {
+    if (rb) {
       switch (button) {
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return key(SDL_SCANCODE_1);   // MFD 1
         case SDL_GAMEPAD_BUTTON_DPAD_UP: return key(SDL_SCANCODE_2);     // MFD 2
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return key(SDL_SCANCODE_3);  // MFD 3
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return key(SDL_SCANCODE_S);   // stealth
-        default: break;
-      }
-    }
-    if (face && lb) {
-      switch (button) {
         case SDL_GAMEPAD_BUTTON_SOUTH: return key(SDL_SCANCODE_8);          // afterburner
         case SDL_GAMEPAD_BUTTON_EAST: return key(SDL_SCANCODE_R);           // radar range
         case SDL_GAMEPAD_BUTTON_WEST: return view_key(view);                // cockpit view
         case SDL_GAMEPAD_BUTTON_NORTH: return key(SDL_SCANCODE_H);          // HUD
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return key(SDL_SCANCODE_KP_0);  // chaff
+        case SDL_GAMEPAD_BUTTON_BACK: return key(SDL_SCANCODE_ESCAPE);      // twice: eject
         default: break;
       }
     }
@@ -57,6 +50,8 @@ public:
       case SDL_GAMEPAD_BUTTON_EAST: return key(SDL_SCANCODE_RETURN);        // next weapon
       case SDL_GAMEPAD_BUTTON_WEST: return key(SDL_SCANCODE_T);             // lock target
       case SDL_GAMEPAD_BUTTON_NORTH: return key(SDL_SCANCODE_X);            // drop the lock
+      case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return key(SDL_SCANCODE_KP_PERIOD);  // flare
+      case SDL_GAMEPAD_BUTTON_BACK: return key(SDL_SCANCODE_P);             // pause
       case SDL_GAMEPAD_BUTTON_LEFT_STICK: return key(SDL_SCANCODE_KP_0);    // chaff
       case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return key(SDL_SCANCODE_KP_PERIOD);  // flare
       case SDL_GAMEPAD_BUTTON_DPAD_UP: return key(SDL_SCANCODE_B);          // brakes
@@ -102,7 +97,7 @@ public:
   void button(int b, bool down) {
     if (b < 0 || b >= BUTTONS || pad_[size_t(b)] == down) return;
     pad_[size_t(b)] = down;
-    if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) return;
+    if (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) return;
     if (down) engage(b);
     else disengage(b);
     joystick();
@@ -172,7 +167,7 @@ private:
   }
 
   void engage(int b) {
-    const Binding bind = binding(b, pad_[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER], pad_[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER], view_);
+    const Binding bind = binding(b, pad_[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER], view_);
     sent_[size_t(b)] = bind;
     if (bind.act == Binding::Act::Key || bind.act == Binding::Act::View) press(code(game_key(m_.platform(), bind.key)), true);
   }
@@ -231,6 +226,6 @@ private:
   std::array<bool, 6> script_{};
   std::array<bool, 5> stick_keys_{};  // pressed for the stick
   bool fire_ = false, throttle_up_ = false, throttle_down_ = false;
-  int view_ = 0;  // next cockpit view for LB + west: front, rear, left, right
+  int view_ = 0;  // next cockpit view for RB + west: front, rear, left, right
   std::vector<Timed> timed_;
 };

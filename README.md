@@ -61,7 +61,9 @@ At the start, f29rx prints its version, the game it has found and all these path
 
 Click into the window to let the game have the mouse, which the menus need.
 **F12** (Start on the gamepad) opens the port's menu, with savestates and
-settings, and releases the mouse. F11 toggles full screen.
+settings, and releases the mouse. F11 or Alt+Return toggles full screen, and Alt+G
+switches between new and original 3D scenes. The DOS version uses F11 and F12 itself:
+there the menu is on Ctrl+F12, and full screen only on Alt+Return.
 
 For a quick start: type a name, Return, 1 (theatre), 6 (Zulu alert).
 
@@ -81,15 +83,17 @@ The DOS version has the same keys, except those in brackets.
 | drop the lock | X [Backspace] | Y |
 | brakes, flaps, gear | B, F, G | D-pad up, left, down |
 | level the plane | Home (Help) [A: autopilot] | D-pad right |
-| chaff, flare | keypad 0 and . [C and V] | left and right stick buttons |
+| flare | keypad . [V] | LB, right stick button |
+| chaff | keypad 0 [C] | RB + LB, left stick button |
 | displays 1, 2, 3 | 1, 2, 3 | RB + D-pad left, up, right |
 | stealth | S | RB + D-pad down |
-| afterburner | 8 [Z] | LB + A |
-| radar range | R | LB + B |
-| cockpit front, rear, left, right | F1, F2, F3, F4 | LB + X cycles them |
-| HUD | H | LB + Y |
+| afterburner | 8 [Z] | RB + A |
+| radar range | R | RB + B |
+| cockpit front, rear, left, right | F1, F2, F3, F4 | RB + X cycles them |
+| HUD | H | RB + Y |
 | no cockpit, look up | 6, 7 | |
 | outside views | F5, F6, F9, F10, 4 | |
+| pause, Escape (twice: eject) | P, Escape | Back, RB + Back |
 | missile (after firing one) | 5 | |
 | all three displays | C | |
 | 3D detail | D | |
