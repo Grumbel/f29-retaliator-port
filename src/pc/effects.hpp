@@ -21,6 +21,7 @@ class Jet;
 struct JetState {
   bool outside = false;  // the view
   float engine = 0;      // how loud, 0 to 1
+  float air = 0;         // the wind, 0 to 1; it also needs speed
   float power = 0;       // throttle, 0 to 1
   float speed = 0;       // of the plane, 1 is 800 knots
   float burner = 0;      // afterburner, 0 to 1

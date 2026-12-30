@@ -30,8 +30,8 @@ public:
   std::vector<float> make() {
     switch (effect_) {
       case Effects::WIND: return wind();
-      case Effects::ENGINE_OUTSIDE: return jet({.outside = true, .engine = 1, .power = 1, .speed = .7f});
-      case Effects::ENGINE_INSIDE: return jet({.engine = 1, .power = 1, .speed = .7f});
+      case Effects::ENGINE_OUTSIDE: return jet({.outside = true, .engine = 1, .air = 1, .power = 1, .speed = .7f});
+      case Effects::ENGINE_INSIDE: return jet({.engine = 1, .air = 1, .power = 1, .speed = .7f});
       case Effects::AFTERBURNER: return jet({.burner = 1});
       case Effects::EJECT_ALARM: return eject_alarm();
       case Effects::THREAT: return notes({{1650, 0}}, .05f, .02f);

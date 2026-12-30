@@ -107,13 +107,15 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
     flight_.load = std::abs(float(int8_t(game[LOAD])) / 10 - 1);
     const bool burner = playing != WIND && game[FLAGS] & 2;
     flight_.engine = playing != WIND && !replaced_[size_t(playing)];
+    const bool parachute = game[VIEW] >= 0xC;
+    // The file of an engine has its own air. Without an engine the wind is all there is.
+    flight_.air = playing == WIND ? !parachute && !replaced_[WIND] : flight_.engine;
     flight_.burner = burner && !replaced_[AFTERBURNER];
 
     // Sounds that repeat are played faster instead.
     for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE}) loop(e).to_gain = 0;
-    const bool parachute = game[VIEW] >= 0xC;
     Loop& now = loop(playing);
-    if (playing == WIND) {
+    if (playing == WIND && flight_.air == 0) {
       now.to_gain = parachute ? 1 : .4f + .6f * std::min(1.f, flight_.speed);
       now.to_rate = parachute ? 1 : .7f + .6f * flight_.speed;
     } else if (replaced_[size_t(playing)]) {
@@ -123,7 +125,7 @@ void Effects::follow(const uint8_t* ram, uint16_t program, size_t frames) {
     loop(AFTERBURNER).to_gain = !burner || !replaced_[AFTERBURNER] ? 0 : flight_.outside ? 1 : .7f;
   } else if (quiet_ > size_t(rate_) / 4) {
     for (int e : {WIND, ENGINE_OUTSIDE, ENGINE_INSIDE, AFTERBURNER}) loop(e).to_gain = 0;
-    flight_.engine = flight_.burner = 0;
+    flight_.engine = flight_.burner = flight_.air = 0;
   }
   loop(EJECT_ALARM).to_gain = other[PLAYING] == EJECT_ALARM;
 

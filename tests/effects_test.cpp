@@ -120,6 +120,16 @@ int main(int argc, char** argv) {
   d.ram[DRIVER + 0xE62] = 0xFF;
   check(d.play(4) == 0, "the engine does not stop");
 
+  d.channel(0, pc::Effects::WIND);  // the engine is off
+  d.game(SPEED, 1600);
+  const double slow_wind = d.play(4);
+  d.game(SPEED, 5600);
+  check(slow_wind > 10 && d.play(4) > 5 * slow_wind, "the wind does not follow the speed");
+  d.game(SPEED, 0);
+  check(d.play(4) < slow_wind, "there is wind without speed");
+  d.channel(0, 0);
+  check(d.play(4) == 0, "the wind does not stop");
+
   d.effects.start(13, 100);
   check(d.play(1) > 300, "an explosion is not heard");
   check(d.play(6) == 0, "an explosion does not end");
