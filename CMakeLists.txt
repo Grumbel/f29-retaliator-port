@@ -208,6 +208,11 @@ if(BUILD_TESTING)
   target_compile_options(motion_test PRIVATE -Wall -Wextra)
   add_test(NAME motion COMMAND motion_test)
 
+  add_executable(step_clock_test tests/step_clock_test.cpp)
+  target_include_directories(step_clock_test PRIVATE src)
+  target_compile_options(step_clock_test PRIVATE -Wall -Wextra)
+  add_test(NAME step_clock COMMAND step_clock_test)
+
   add_executable(menu_test tests/menu_test.cpp)
   target_include_directories(menu_test PRIVATE src)
   target_compile_options(menu_test PRIVATE -Wall -Wextra)

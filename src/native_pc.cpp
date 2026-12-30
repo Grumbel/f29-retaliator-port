@@ -104,9 +104,15 @@ public:
     // Views 0 to 3 are those from the cockpit: ahead, behind, left, right.
     const int view = byte(0xA720);
     constexpr uint16_t DIRECTION[] = {0, 2, 3, 1};
-    put16(0x11ABE, uint16_t(view < 4 ? 0 : 0x10 + view));
+    put16(0x11ABE, uint16_t(view < 4 ? 0 : did::DOS_VIEWS + view));
     put16(0x11A16, byte(0xEDC5) ? 0 : 1);  // F-29 or F-22
     put16(0x11AC4, view < 4 ? DIRECTION[view] : 0);
+
+    // What is drawn of the plane's angles, in steps of 1/1024 turn.
+    put16(0x119E4, uint16_t(2 * code(0xA81B)));
+    put16(0x119E6, uint16_t(2 * code(0xA81E)));
+    put16(0x119E2, uint16_t(2 * code(0xA824)));
+    for (uint32_t i = 0; i < 3; ++i) put16(node_address(PLANE) + 38 + 2 * i, uint16_t(2 * stack(PLANE + 0x24u + 2 * i)));
 
     const int most = std::max<int>(1, code(0x347B));
     // The stick's turning is up to about 20 in each 1/256 of the length of a step.
@@ -565,6 +571,28 @@ public:
   }
 
 private:
+  uint16_t code(uint32_t offset) const {
+    const uint8_t* at = m_.memory() + (uint32_t(m_.program_segment()) << 4) + offset;
+    return uint16_t(at[0] | at[1] << 8);
+  }
+  did::Angles exact_angles() const override {
+    return {code(0x5084) / 16.0, code(0x5119) / 16.0, code(0x4FCC) / 16.0};
+  }
+  // A banked plane turns by this in each picture, see $50a2. All else depends on time.
+  double turn_of_step() const override {
+    const double turn = 3.14159265358979323846 / 32768;
+    int roll = int16_t(code(0x4FCC));
+    if (roll >= 0x4000) roll = 0x8000 - roll;
+    else if (roll < -0x4000) roll = -0x8000 - roll;
+    return roll * std::cos(code(0x5084) * turn) / 64 / 16;
+  }
+  // A step is a number of ticks of the game's clock, in 1/256. Every fifth interrupt
+  // of the timer is a tick; [2c83] is what the timer counts down from.
+  double step_length() const override {
+    const double tick = 5.0 * code(0x2C83) / pc::Pit::FREQUENCY;
+    return code(0x347B) / 256.0 * tick * pc::Machine::FRAMES_PER_SECOND;
+  }
+
   // The dots ($A17C) are an option, can be seen from higher, and are lighter then.
   void adjust(did::Frame& frame) const override {
     const uint32_t program = uint32_t(m_.program_segment()) << 4;

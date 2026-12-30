@@ -500,6 +500,15 @@ Done:
   steady turn of 1.7 degrees per step the original so moves by 0.7 to 2.1. With
   smooth motion, `did::record` puts the lost part back for the camera and the
   player's plane. The roll ($13138) is in whole degrees in the flight model too.
+  The DOS version has 16 bits of each angle, at [5084], [5119] and [4fcc], and also
+  cuts them to 1024 steps per turn ([a81b], [a81e], [a824]).
+- The DOS version draws up to 70 pictures per second, but its clock [f895] has 100
+  ticks per second. Each step moves the world by the whole ticks since the last one,
+  [347b] / 256, so by one or two in turn: shown as they come, the speed changes by
+  a factor of two all the time. `src/step_clock.hpp` places the steps in time by
+  that length and shows them a little later. Only what a banked plane turns by
+  (50a2) is the same in each picture, whatever its length; `turn_of_step()` moves
+  that part of the heading to where it belongs.
 - `src/did/painter.*` projects in floating point to convex polygons; `Smooth`
   fills them with the CPU, `src/gl_view.*` with OpenGL, in painter's order without
   a depth buffer, which would change overlapping and coplanar details.

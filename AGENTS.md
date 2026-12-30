@@ -23,6 +23,7 @@ from the RoboCop 3 port, which has the same 3D engine.
 - `src/error_window.*`, `src/error_page.hpp` – window that says why the port cannot start.
 - `src/vr*.hpp`, `src/vr.cpp` – OpenXR and the 3D cockpit, also used on a monitor;
   `docs/vr.md`, `tests/check_vr.sh DISK`.
+- `src/step_clock.hpp` – when the steps of the game are shown, for smooth motion.
 - `src/motion.hpp` – g-forces and shaking in the 3D cockpit.
 - `src/did/` – native drawing of the 3D scenes: `scene.hpp` reads them from the
   guest, `exact.*` is pixel-exact and the reference;

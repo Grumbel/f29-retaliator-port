@@ -56,9 +56,6 @@ bool turn(const Matrix& a, const Matrix& b, double t, Matrix& out) {
   return true;
 }
 
-// Pitch, heading and roll, 4096 to a turn.
-using Angles = std::array<double, 3>;
-
 Angles read_angles(const Guest& g, uint32_t pitch, uint32_t heading, uint32_t roll) {
   return {double(g.s16(pitch)), double(g.s16(heading)), double(g.s16(roll))};
 }
@@ -82,15 +79,13 @@ Matrix object_matrix(const Angles& a) { return camera_matrix({-a[0], -a[1], -a[2
 
 // What the game has cut off from the angles of the player's plane ($119e4,
 // $119e6, $119e2). False if they do not come from the flight model.
-bool lost_angles(const Guest& g, Angles& lost) {
+bool lost_angles(const Guest& g, const Angles& exact, Angles& lost) {
   const Angles drawn = read_angles(g, 0x119E4, 0x119E6, 0x119E2);
-  // The flight model has the pitch, upside down, and the heading in 1/64
-  // degrees, but the roll in whole degrees.
-  const Angles exact = {180 - g.s16(0x13436) / 64.0, -g.s32(0x1313C) / 64.0, double(-g.s16(0x13138))};
-  // One degree, and the four units of the table of sines.
-  constexpr Angles MOST = {16.5, 5, 5};
+  // One degree, and the four units of the table of sines. The DOS version steers
+  // on the ground after it has rounded the heading.
+  constexpr Angles MOST = {16.5, 16.5, 5};
   for (size_t i = 0; i < 3; ++i) {
-    lost[i] = std::remainder(exact[i] * 4096 / 360 - drawn[i], 4096);
+    lost[i] = std::remainder(exact[i] - drawn[i], 4096);
     if (std::abs(lost[i]) > MOST[i]) return false;
   }
   return true;
@@ -102,10 +97,11 @@ bool similar(const Matrix& a, const Matrix& b) {
   return true;
 }
 
-void add_lost_angles(const Guest& g, Frame& f) {
+void add_lost_angles(const Guest& g, const Attitude& attitude, Frame& f) {
   constexpr uint32_t PLANE = 0x12AC2, PLANE_SHADOW = 0x12B1A;
   Angles lost;
-  if (!lost_angles(g, lost)) return;
+  if (!lost_angles(g, attitude.exact, lost)) return;
+  lost[1] += attitude.turn;
   const auto [pitch, heading, roll] = lost;
 
   // See $12510: how each view gets its angles from those of the plane.
@@ -121,6 +117,11 @@ void add_lost_angles(const Guest& g, Frame& f) {
         }
       case 7: return {3072, h, 0};
       case 9: return {p + 256, h, -r};
+      // Of the DOS version, see the table at $a6bd there.
+      case DOS_VIEWS + 4: case DOS_VIEWS + 10: return {p, h, -r};
+      case DOS_VIEWS + 5: return {0, h, 0};
+      case DOS_VIEWS + 8: return {3072, h, 0};
+      case DOS_VIEWS + 11: return {-p, h + 2048, r};
       default: return {};
     }
   };
@@ -130,7 +131,16 @@ void add_lost_angles(const Guest& g, Frame& f) {
   };
   // Other views, or a camera that has left the plane, stay as they are.
   const Angles drawn = read_angles(g, 0x119E4, 0x119E6, 0x119E2);
-  if (similar(camera_matrix(view(drawn)), f.matrix)) f.matrix = camera_matrix(view(turned(drawn, lost)));
+  if (similar(camera_matrix(view(drawn)), f.matrix)) {
+    f.matrix = camera_matrix(view(turned(drawn, lost)));
+    if (f.view == DOS_VIEWS + 5) {  // behind the plane, whichever way that goes
+      const Vec3 at = read_position(g, PLANE + 14);
+      const double x = f.camera[0] - at[0], z = f.camera[2] - at[2];
+      const double s = std::sin(heading * PI / 2048), c = std::cos(heading * PI / 2048);
+      f.camera[0] = at[0] + x * c - z * s;
+      f.camera[2] = at[2] + x * s + z * c;
+    }
+  }
 
   const Angles plane = read_angles(g, PLANE + 38, PLANE + 40, PLANE + 42);
   const Matrix before = object_matrix(plane), after = object_matrix(turned(plane, {-pitch, -heading, roll}));
@@ -225,7 +235,15 @@ private:
 
 }  // namespace
 
-Frame record(const Guest& g, double distance, bool exact_angles) {
+Angles flight_angles(const Guest& g) {
+  // The pitch is upside down. It and the heading are in 1/64 degrees, but the roll
+  // in whole degrees.
+  Angles a = {180 - g.s16(0x13436) / 64.0, -g.s32(0x1313C) / 64.0, double(-g.s16(0x13138))};
+  for (double& v : a) v *= 4096.0 / 360;
+  return a;
+}
+
+Frame record(const Guest& g, double distance, const Attitude* attitude) {
   Recorder r(g);
   Frame& f = r.frame;
   f.viewport = Scene(g).viewport();
@@ -241,7 +259,7 @@ Frame record(const Guest& g, double distance, bool exact_angles) {
   r.tree(g.u32(0xA6CE));
   r.hidden(g.u32(0xA6D2));
   if (distance > 1) r.scenery(g.s16(0x88F8) * distance);
-  if (exact_angles) add_lost_angles(g, f);
+  if (attitude) add_lost_angles(g, *attitude, f);
   return std::move(r.frame);
 }
 

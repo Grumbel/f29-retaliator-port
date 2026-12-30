@@ -9,9 +9,11 @@
 #include "computer.hpp"
 #include "did/frame.hpp"
 #include "motion.hpp"
+#include "step_clock.hpp"
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -56,7 +58,7 @@ public:
   // game goes on: it draws no new scenes while it is paused.
   virtual Flight flight() const = 0;
   Jolts take_jolts() { return std::exchange(jolts_, {}); }
-  bool flying() const { return moving_ && machine_.frame_count() - step_at_ < 25; }
+  bool flying() const { return !steps_.empty() && machine_.frame_count() - step_at_ < 25; }
   // Both, drawn with the CPU, as XRGB pixels at a multiple of 320x200. Null if
   // that is not possible.
   const std::vector<uint32_t>* picture(int scale);
@@ -70,6 +72,13 @@ protected:
 
   // What differs from the Amiga version in a recorded scene.
   virtual void adjust(did::Frame&) const {}
+  // The angles of the flight model, before the game has rounded them.
+  virtual did::Angles exact_angles() const { return did::flight_angles(guest()); }
+  // What each step adds to the heading, however long it is.
+  virtual double turn_of_step() const { return 0; }
+  // By how many frames the last step of the game has moved the world, if it knows,
+  // or else 0: all steps are the same.
+  virtual double step_length() const { return 0; }
 
   // The game is about to draw a scene to a screen buffer; what it draws next is
   // the HUD; that is done; and it is about to show the buffer.
@@ -99,12 +108,13 @@ private:
   Config config_;
   std::array<Screen, 3> screens_;  // the PC has three pages
   Screen* hud_screen_ = nullptr;
-  did::Frame now_, from_, to_;  // to_ is the last step of the game
-  bool moving_ = false;         // from_ and to_ are valid
+  struct Step { double time; did::Frame frame; };
+  did::Frame now_;
+  std::deque<Step> steps_;  // of the game, from the one before the picture to the last
+  StepClock clock_;         // when they are shown
   // Times are in frames of the machine. What happens while frame_count() is n is
   // shown from n + 1 on.
   uint64_t step_at_ = 0;
-  double step_length_ = 4;      // in frames, averaged
   std::vector<uint32_t> overlay_, hud_, panel_overlay_, picture_;
 };
 

@@ -18,9 +18,13 @@ namespace did {
 
 using Vec3 = std::array<double, 3>;
 using Matrix = std::array<double, 9>;  // three rows
+using Angles = std::array<double, 3>;  // pitch, heading and roll, 4096 to a turn
 
 // World units per metre (altimeter reads 4 ft per world unit).
 constexpr double UNITS_PER_METRE = 1.0 / (4.0 * 0.3048);
+
+// Frame::view of the DOS version's views from outside is this and their number there.
+constexpr int DOS_VIEWS = 0x10;
 
 struct Controls {
   float forward = 0;  // stick pitch, -1..1 (positive = nose down / forward)
@@ -63,9 +67,18 @@ struct Frame {
 };
 
 // `distance` multiplies how far one can see: 1 is that of the original.
-// `exact_angles` turns the player's plane, and the camera with it, as exactly as
-// the game knows the angles. It draws the pitch in whole degrees only.
-Frame record(const Guest& guest, double distance, bool exact_angles = false);
+// What the flight model knows about the angles of the player's plane.
+struct Attitude {
+  Angles exact{};
+  double turn = 0;  // to be added to the heading
+};
+
+// `attitude` turns the player's plane, and the camera with it, as exactly as the
+// game knows the angles. It draws them in coarse steps.
+Frame record(const Guest& guest, double distance, const Attitude* attitude = nullptr);
+
+// These angles in the Amiga version.
+Angles flight_angles(const Guest& guest);
 
 // Between a (t = 0) and b (t = 1). Objects that are new in b are at their place
 // at once; so is everything if the camera has been moved to another place.

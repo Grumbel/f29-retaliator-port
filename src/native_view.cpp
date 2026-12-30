@@ -27,7 +27,8 @@ void NativeView::configure(const Config& config) {
 void NativeView::forget() {
   end_hud();
   for (Screen& s : screens_) s.address = 0;
-  moving_ = false;
+  steps_.clear();
+  clock_.stop();
   jolts_ = {};
 }
 
@@ -63,6 +64,10 @@ void NativeView::record(uint32_t screen, std::vector<uint8_t> drawn) {
   if (it == screens_.end()) it = std::find_if(screens_.begin(), screens_.end(), [&](const Screen& s) { return s.address != shown; });
   Screen& s = *it;
   s.address = 0;
+  const uint64_t frame = machine_.frame_count() + 1;
+  const double now = double(frame);
+  bool follows = false;
+  did::Frame before;  // the picture until now
   s.hud_mask.assign(320 * FB_H, 0);
   try {
     const did::Guest guest = this->guest();
@@ -80,28 +85,35 @@ void NativeView::record(uint32_t screen, std::vector<uint8_t> drawn) {
       if (drawn.size() != size_t(320 * s.height)) return;
       s.exact = std::move(drawn);
     }
-    s.frame = did::record(guest, config_.distance, config_.smooth);
+    if (!steps_.empty()) before = at(now);
+    follows = clock_.add(now, step_length());
+    const did::Attitude attitude{exact_angles(), turn_of_step() * clock_.ahead()};
+    s.frame = did::record(guest, config_.distance, config_.smooth ? &attitude : nullptr);
     adjust(s.frame);
     s.finished = false;
     s.address = screen;
   } catch (const std::runtime_error&) {
     return;  // Not a scene as expected; the original picture is shown.
   }
-  // Goes on from where the picture is now.
-  const uint64_t frame = machine_.frame_count() + 1;
-  if (moving_ && frame - step_at_ < 25) {
-    from_ = at(double(frame));
-    step_length_ += (double(std::max<uint64_t>(1, frame - step_at_)) - step_length_) / 4;
-  } else {
-    from_ = s.frame;
+  if (!follows) {
+    // Goes on from where the picture is now, unless the game has paused.
+    const bool paused = steps_.empty() || frame - step_at_ >= 25;
+    steps_.clear();
+    if (!paused) steps_.push_back({clock_.shown(now), std::move(before)});
   }
-  to_ = s.frame;
+  steps_.push_back({clock_.time(), s.frame});
+  while (steps_.size() > 2 && steps_[1].time <= clock_.shown(now)) steps_.pop_front();
   step_at_ = frame;
-  moving_ = true;
 }
 
 did::Frame NativeView::at(double time) const {
-  return did::interpolate(from_, to_, std::clamp((time - double(step_at_)) / step_length_, 0.0, 1.0));
+  const double shown = clock_.shown(time);
+  size_t next = 1;
+  while (next < steps_.size() && steps_[next].time <= shown) ++next;
+  if (next >= steps_.size()) return steps_.back().frame;
+  const Step& a = steps_[next - 1];
+  const Step& b = steps_[next];
+  return did::interpolate(a.frame, b.frame, std::max(0.0, (shown - a.time) / (b.time - a.time)));
 }
 
 bool NativeView::update(double later) {
@@ -140,7 +152,7 @@ bool NativeView::update(double later) {
   // Mostly something else: the game shows another picture.
   if (same * 2 < it->exact.size()) return false;
 
-  now_ = config_.smooth && moving_ ? at(double(machine_.frame_count()) + later) : it->frame;
+  now_ = config_.smooth && !steps_.empty() ? at(double(machine_.frame_count()) + later) : it->frame;
   // The view changes together with what is around it.
   if (now_.view != it->frame.view || now_.cockpit_dir != it->frame.cockpit_dir ||
       now_.viewport.max_y != it->frame.viewport.max_y)
