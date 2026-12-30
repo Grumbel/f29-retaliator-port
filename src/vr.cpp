@@ -113,6 +113,11 @@ struct GL {
   void (F29_GLAPI* Clear)(GLbitfield);
   void (F29_GLAPI* ColorMask)(unsigned char, unsigned char, unsigned char, unsigned char);
   GLenum (F29_GLAPI* GetError)();
+
+  // SteamVR takes errors that are already there for its own.
+  void forget_errors() const {
+    for (int i = 0; i < 64 && GetError() != GL_NO_ERROR_; ++i) {}
+  }
 };
 
 bool load_gl(GetProc p, GL& gl, std::string& err) {
@@ -353,7 +358,7 @@ bool Session::Impl::init_xr(std::string& err) {
   if (use_egl) {
     if (!has(XR_MNDX_EGL_ENABLE_EXTENSION_NAME)) {
       err = "the window uses EGL (Wayland?), which this OpenXR runtime does not support "
-            "(XR_MNDX_egl_enable); try SDL_VIDEO_DRIVER=x11";
+            "(XR_MNDX_egl_enable); update it";
       return false;
     }
     enable.push_back(XR_MNDX_EGL_ENABLE_EXTENSION_NAME);
@@ -411,6 +416,7 @@ bool Session::Impl::init_xr(std::string& err) {
   sci.next = use_glx ? static_cast<const void*>(&glx) : static_cast<const void*>(&egl);
 #endif
   sci.systemId = system;
+  gl.forget_errors();
   r = xrCreateSession(instance, &sci, &session);
   if (XR_FAILED(r)) {
     err = xr_error(instance, "xrCreateSession", r);
@@ -456,6 +462,7 @@ bool Session::Impl::init_xr(std::string& err) {
     ci.faceCount = 1;
     ci.arraySize = 1;
     ci.mipCount = 1;
+    gl.forget_errors();
     r = xrCreateSwapchain(session, &ci, &e.chain);
     if (XR_SUCCEEDED(r)) r = xrEnumerateSwapchainImages(e.chain, 0, &n, nullptr);
     if (XR_SUCCEEDED(r)) {
@@ -484,7 +491,8 @@ bool Session::Impl::init_xr(std::string& err) {
 
 void Session::Impl::poll() {
   XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
-  while (xrPollEvent(instance, &ev) == XR_SUCCESS) {
+  XrResult result;
+  while ((result = xrPollEvent(instance, &ev)) == XR_SUCCESS) {
     if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
       const auto& sc = *reinterpret_cast<const XrEventDataSessionStateChanged*>(&ev);
       if (sc.state == XR_SESSION_STATE_READY) {
@@ -503,6 +511,10 @@ void Session::Impl::poll() {
       exit_requested = true;
     }
     ev = {XR_TYPE_EVENT_DATA_BUFFER};
+  }
+  if (XR_FAILED(result)) { // It has crashed.
+    running = false;
+    exit_requested = true;
   }
 }
 
@@ -527,6 +539,7 @@ void Session::Impl::end(bool with_layer) {
   fe.environmentBlendMode = blend;
   fe.layerCount = with_layer ? 1 : 0;
   fe.layers = with_layer ? layers : nullptr;
+  gl.forget_errors();
   xrEndFrame(session, &fe);
 }
 #endif
@@ -566,7 +579,7 @@ bool Session::init(GetProc proc, const Options& opt, std::string& err) {
   }
   GLint max_samples = 0;
   s.gl.GetIntegerv(GL_MAX_SAMPLES, &max_samples);
-  while (s.gl.GetError() != GL_NO_ERROR_) {}
+  s.gl.forget_errors();
   s.samples = std::clamp(opt.samples, 0, std::max(0, int(max_samples)));
   if (s.samples < 2) s.samples = 0;
   if (opt.simulate) {
@@ -626,6 +639,7 @@ Session::Step Session::begin_frame(HeadView& head) {
   XrFrameState fs{XR_TYPE_FRAME_STATE};
   if (XR_FAILED(xrWaitFrame(s.session, &wi, &fs))) return Step::Idle;
   XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO};
+  s.gl.forget_errors();
   if (XR_FAILED(xrBeginFrame(s.session, &bi))) return Step::Idle;
   s.frame_begun = true;
   s.display_time = fs.predictedDisplayTime;
@@ -722,6 +736,7 @@ void Session::end_eye(int i) {
         gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
       }
       XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+      s.gl.forget_errors();
       xrReleaseSwapchainImage(e.chain, &ri);
     }
   }

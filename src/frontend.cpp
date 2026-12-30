@@ -217,6 +217,7 @@ bool Frontend::init() {
   if (opt_.headless) return true;
 
   SDL_SetAppMetadata(TITLE, F29_VERSION, "f29rx");
+  if (opt_.vr) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) return sdl_error("SDL_Init");
   if (!open_window()) return false;
   if (opt_.vr) {
