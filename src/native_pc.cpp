@@ -356,7 +356,7 @@ private:
       case 0x08: c.words = {op}; branch(); break;
       case 0x0C: case 0x10: {
         const unsigned mask = in.byte();
-        if (!std::has_single_bit(mask)) throw std::runtime_error("bad flag in a model");
+        if (!mask || (mask & (mask - 1))) throw std::runtime_error("bad flag in a model");
         c.words = {op, std::countr_zero(mask)};
         branch();
         break;
