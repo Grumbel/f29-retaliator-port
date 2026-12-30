@@ -41,7 +41,12 @@ theatre() (
     for view in F1 F5 F6; do
       echo "+1 key $view"; echo "+60 shot $view.ppm"; [ "$2" = 0 ] || echo "+0 view $view-native.ppm"
     done
+    # No picture may fall back to the original, not even while the acceleration of a
+    # tight turn changes the palette.
+    echo "+1 key F1"; echo "+20 joy dl"
+    for _ in {1..150}; do echo "+1 shot step.ppm"; [ "$2" = 0 ] || echo "+0 view step.ppm"; done
     echo "+0 ram end.ram"; echo "+1 quit"; } | play "theatre$1-$2" --no-save
+  ! grep -q "no native scene" "$out/theatre$1-$2/log.txt" || fail "theatre $1: a picture of the flight has no native scene"
 )
 for i in 1 2 3 4; do
   ( theatre $i 0 & theatre $i 1; wait $!

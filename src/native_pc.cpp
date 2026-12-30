@@ -85,7 +85,7 @@ public:
     node(PLANE);
     node(PLANE_SHADOW);
     put32(0xA6CE, list(code(0x3338)));
-    put32(0xA6D2, list(code(0x3315)));
+    put32(0xA6D2, list(code(0x3315), false));
 
     // The roots of the scenery, and how far the game looks for it.
     uint32_t to = SCENERY;
@@ -198,7 +198,9 @@ private:
   }
 
   // Objects linked by `next`, each with the farther ones; returns the address.
-  uint32_t list(uint16_t first) {
+  // The game does not clear the latter in the list of hidden objects: they are
+  // left from an earlier scene and may point to anything.
+  uint32_t list(uint16_t first, bool with_farther = true) {
     std::vector<uint16_t> open{first};
     while (!open.empty()) {
       const uint16_t n = open.back();
@@ -206,7 +208,7 @@ private:
       if (!n) continue;
       node(n);
       if (!linked_.insert(n).second) continue;
-      const uint16_t next = stack(n + 8u), farther = stack(n + 0x0Au);
+      const uint16_t next = stack(n + 8u), farther = with_farther ? stack(n + 0x0Au) : uint16_t(0);
       put32(node_address(n) + 4, node_address(next));
       put32(node_address(n) + 8, node_address(farther));
       open.push_back(next);
@@ -548,7 +550,7 @@ private:
   }
   uint32_t shown_screen() const override { return 0xA0000u + m_.picture_start(); }
   std::array<uint32_t, 16> palette(size_t) const override {
-    const std::array<uint32_t, 16> own = m_.vga().palette();
+    const std::array<uint32_t, 16>& own = m_.picture_palette();
     std::array<uint32_t, 16> c;
     for (size_t i = 0; i < 16; ++i) c[i] = own[COLOUR[i]];
     return c;

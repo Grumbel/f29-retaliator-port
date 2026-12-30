@@ -455,6 +455,7 @@ space at +18, angles at +24, the model at +2a, the routine at +2c, flags in the
 byte at +32, the start time of an explosion at +33 and the matrix at +35. The k-d
 tree's links are at +4 and +6. Clouds are in a list of their own (3473); the wind at
 [34d8] and [34e0] is subtracted from their X and Z.
+The hidden objects are linked by +8 only; their +a is left from an earlier scene.
 
 A model has two pairs of threshold and colour byte, then four of threshold and
 distance to the mesh, counted from the threshold. The depth is halved before the
@@ -473,6 +474,8 @@ five bytes for eight pixels, the mask and four planes; offsets are times 5/4.
 
 The three pages are at A000, A200 and A400. The port compares a finished picture with
 a copy of the page made at f034, right after the traversal, instead of using `Exact`.
+It needs the palette the picture was drawn with (`Machine::picture_palette()`): the game
+dims the colours in tight turns, and may do so before the frame has ended.
 `tests/smoke_dos.sh` compares native and original pictures in all theatres.
 
 ## Work plan

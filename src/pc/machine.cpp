@@ -97,6 +97,7 @@ void Machine::run_frame() {
 void Machine::draw() {
   vga_.draw(fb_);
   picture_start_ = vga_.shown();
+  picture_palette_ = vga_.palette();
 }
 
 void Machine::finish_frame() {

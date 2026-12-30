@@ -79,6 +79,8 @@ public:
   const Vga& vga() const { return vga_; }
   // Where the picture in framebuffer() is in the video memory.
   uint16_t picture_start() const { return picture_start_; }
+  // Its colours. The game may have changed the palette since it was drawn.
+  const std::array<uint32_t, 16>& picture_palette() const { return picture_palette_; }
 
   x86::Cpu cpu;
 
@@ -139,6 +141,7 @@ private:
   Observer* observer_ = nullptr;
   bool watch_video_ = false;
   uint16_t picture_start_ = 0;
+  std::array<uint32_t, 16> picture_palette_{};
   bool halted_ = false, crashed_ = false;
   uint16_t program_ = 0;
 
