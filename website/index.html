@@ -6,7 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>f29rx – F-29 Retaliator for Windows, Linux, R36S and the browser</title>
-<meta name="description" content="f29rx is a port of the 1990 Amiga and DOS flight simulator F-29 Retaliator, with smooth high-resolution 3D, a 3D cockpit and OpenXR VR. For Windows, Linux, R36S and the browser. Bring your own disk image.">
+<meta name="description" content="f29rx is a port of the 1990 DOS and Amiga flight simulator F-29 Retaliator, with smooth high-resolution 3D, a 3D cockpit and OpenXR VR. For Windows, Linux, R36S and the browser. Bring your own copy of the game, preferably the DOS version.">
 <style>
 :root {
   --bg: #101210;
@@ -83,9 +83,16 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule);
 
 <main>
 <h1 id="top">f29rx</h1>
-<p class="lede">The 1990 Amiga and DOS flight simulator <em>F-29 Retaliator</em>, with smooth high-resolution 3D, a 3D cockpit and VR.</p>
-<p>f29rx runs the original game code on a built-in Amiga or PC emulator, so the missions, flight model and enemies are those of the original. No Kickstart ROM or DOS is needed.</p>
-<p><strong>You need your own copy of the game disk</strong>, as an ADF image or a ZIP file with one inside. No game data is included. The version known to work is the dump named <code>[cr SKR]</code>; <code>[cr QTX]</code> does not start. The DOS version works too, as a directory with its files, but not yet in the browser.</p>
+<p class="lede">The 1990 DOS and Amiga flight simulator <em>F-29 Retaliator</em>, with smooth high-resolution 3D, a 3D cockpit and VR.</p>
+<p>f29rx runs the original game code on a built-in PC or Amiga emulator, so the missions, flight model and enemies are those of the original. No DOS or Kickstart ROM is needed.</p>
+
+<h2 id="game">Which version of the game?</h2>
+<p><strong>You need your own copy of the game.</strong> No game data is included. Both versions work on all systems below.</p>
+<ul>
+  <li><strong>MS-DOS version: the preferred way to play.</strong> It draws many more pictures per second than the Amiga version, and the port adds new sound effects to it, with a volume for each kind. Use the folder with <code>RETAL.00</code>, <code>RETAL.01</code> and the <code>.EXE</code> file, or a ZIP file with them inside.</li>
+  <li><strong>Amiga version: also supported.</strong> Use an ADF image, or a ZIP file with one inside. The dump named <code>[cr SKR]</code> is known to work; <code>[cr QTX]</code> does not start.</li>
+</ul>
+<p>If you have both in the same place, start f29rx with <code>--dos</code>, or keep only the DOS version there. Otherwise it may choose the Amiga version.</p>
 
 <section class="dl" id="download">
   <h2>Download</h2>
@@ -103,25 +110,27 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule);
 <p class="ver">Newest build: <span class="rev">@version@</span>, @version-note@</p>
 
 <h3>Windows</h3>
-<p>Extract the ZIP, put the disk image in the same folder and start <code>f29rx.exe</code>. You can also drag the image onto it. Savestates and changes to the disk are kept in <code>%LOCALAPPDATA%\f29rx</code>, settings in <code>%APPDATA%\f29rx</code>.</p>
+<p>Extract the ZIP, put the folder or ZIP file with the DOS version (or an Amiga disk image) next to <code>f29rx.exe</code> and start it. You can also drag the game onto it. Savestates and the pilots' log are kept in <code>%LOCALAPPDATA%\f29rx</code>, settings in <code>%APPDATA%\f29rx</code>.</p>
 
 <h3>R36S, ArkOS and other PortMaster handhelds</h3>
-<p>Put the ZIP into <code>ports/PortMaster/autoinstall/</code> and start PortMaster once, or copy <code>F29RX.sh</code> and the <code>f29rx/</code> folder from it to <code>/roms/ports/</code>. Then copy the disk image into <code>ports/f29rx/</code>. Select+Start quits.</p>
+<p>Put the ZIP into <code>ports/PortMaster/autoinstall/</code> and start PortMaster once, or copy <code>F29RX.sh</code> and the <code>f29rx/</code> folder from it to <code>/roms/ports/</code>. Then copy the folder or ZIP file with the DOS version, or an Amiga disk image, into <code>ports/f29rx/</code>. Select+Start quits.</p>
 
 <h3>Browser</h3>
-<p><a href="wasm/">Open the game</a> and choose the disk image. It is not uploaded: the disk and your saves stay in this browser. WebGL 2 is needed for the high-resolution 3D. VR is not available here.</p>
+<p><a href="wasm/">Open the game</a> and choose a ZIP file with the DOS version, or an Amiga disk image. It is not uploaded: the game and your saves stay in this browser. WebGL 2 is needed for the high-resolution 3D. VR is not available here.</p>
 
 <h3 id="linux">Linux</h3>
 <p>With <a href="https://nixos.org/download/">Nix</a> (flakes enabled):</p>
-<pre>nix run github:f29rx/f29rx -- DISK.adf</pre>
+<pre>nix run github:f29rx/f29rx -- GAME</pre>
+<p><code>GAME</code> is the folder or ZIP file with the DOS version, or an Amiga disk image.</p>
 <p>Without Nix, build it from the <a href="https://github.com/f29rx/f29rx">source</a> with CMake, SDL3 and zlib, plus the OpenXR loader for VR.</p>
 
 <h2>What the port adds</h2>
 <ul>
   <li><strong>High-resolution 3D.</strong> The view from the cockpit and the outside views are drawn at the resolution of your screen.</li>
-  <li><strong>Smooth motion.</strong> The original moves only about 7 to 17 times per second; the port fills in the pictures between.</li>
+  <li><strong>Smooth motion.</strong> The Amiga version moves only about 7 to 17 times per second, and the DOS version unevenly; the port fills in the pictures between.</li>
   <li><strong>View distance</strong> up to 8 times as far as in the original.</li>
   <li><strong>3D cockpit</strong> with working displays, stick and levers, in VR or on a monitor. Hold the right mouse button to look around. It fills widescreen monitors, with an adjustable field of view, and G-forces and explosions are felt.</li>
+  <li><strong>New sound effects</strong> for the DOS version, in place of those on the PC speaker. The original ones can be chosen in the menu.</li>
   <li><strong>Savestates and gamepad support.</strong></li>
 </ul>
 <p>The game starts with the original picture. To change it, press <kbd>F12</kbd> and set “3D scenes” to “high resolution”; the other 3D options then appear below it.</p>
@@ -130,7 +139,7 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule);
 <p>On Windows and Linux, start with <code>--vr</code> to play in an OpenXR headset (SteamVR, Monado or WiVRn). You sit in the F-29 or F-22 and can look around freely. <kbd>Ctrl</kbd>+<kbd>R</kbd> makes the direction you are looking in straight ahead.</p>
 
 <h2 id="controls">Controls</h2>
-<p>For a quick start, type a name, press <kbd>Return</kbd>, then <kbd>1</kbd> for the theatre and <kbd>6</kbd> for Zulu alert. Click into the window to give the game the mouse, which its menus need.</p>
+<p>For a quick start, enrol a pilot, then press <kbd>6</kbd> in the main menu for Zulu alert. In the Amiga version, press <kbd>1</kbd> for the theatre first. Click into the window to give the game the mouse, which its menus need.</p>
 <table>
 <thead><tr><td></td><th scope="col">Keyboard</th><th scope="col">Gamepad (Xbox)</th></tr></thead>
 <tbody>
@@ -145,7 +154,7 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule);
 <tr><th scope="row">Full screen</th><td><kbd>F11</kbd></td><td></td></tr>
 </tbody>
 </table>
-<p>The port's menu lists the rest. The game saves its pilot's log to a copy of the disk; your image is not changed.</p>
+<p>The port's menu lists the rest. The pilots' log is saved separately; your copy of the game is not changed.</p>
 </main>
 
 <footer>

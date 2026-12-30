@@ -65,14 +65,14 @@
     <div id="status">Loading…</div>
     <div id="progress"><div id="progress-bar"></div></div>
     <div class="toolbar" id="picker" hidden>
-      <button type="button" id="btn-continue" hidden>Continue with the saved disk</button>
-      <label>Choose disk (ADF or ZIP)<input type="file" id="file" accept=".adf,.zip,application/zip"></label>
+      <button type="button" id="btn-continue" hidden>Continue with the saved game</button>
+      <label>Choose game (ZIP or ADF)<input type="file" id="file" accept=".adf,.zip,application/zip"></label>
       <button type="button" id="btn-fullscreen">Fullscreen</button>
     </div>
     <div id="help">
-      The original game disk is not included. Arrow keys or a gamepad fly;
+      The original game is not included. The DOS version is preferred. Arrow keys or a gamepad fly;
       <kbd>F12</kbd> opens the port menu, <kbd>F11</kbd> fills the screen.
-      The disk and saves stay in this browser for this address.
+      The game and saves stay in this browser for this address.
     </div>
   </div>
   <script>
@@ -106,8 +106,8 @@
       document.getElementById('picker').hidden = false;
       document.getElementById('progress').style.display = 'none';
       statusElement.textContent = savedDisk
-        ? 'A disk from last time is in this browser, or choose another.'
-        : 'Choose the game disk, an ADF image or a ZIP file with one inside.';
+        ? 'A game from last time is in this browser, or choose another.'
+        : 'Choose a ZIP file with the DOS version (preferred), or an ADF image of the Amiga version.';
     }
 
     function launch(path) {
