@@ -21,6 +21,7 @@ struct Settings {
   int vr_motion = 0;  // the same for VR, where it can make sick
   int filter = 0;    // picture: 0 = sharp pixels, 1 = smoothed
   int effects = 1;   // sounds of the DOS version: 0 = on the PC speaker, 1 = new ones
+  int engine_volume = 60;  // of the engine and wind among these, in percent
 
   // Calls f(key, value, least, most) for each.
   template <class F> void each(F f) {
@@ -34,6 +35,7 @@ struct Settings {
     f("vr_motion", vr_motion, 0, 2);
     f("filter", filter, 0, 1);
     f("effects", effects, 0, 1);
+    f("engine_volume", engine_volume, 0, 100);
   }
 
   void load(const std::filesystem::path& path) {

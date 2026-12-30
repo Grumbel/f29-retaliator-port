@@ -182,7 +182,7 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
 
   for (size_t i = 0; i < frames; ++i) {
     outside_ += ((flight_.outside ? 1.f : 0.f) - outside_) / (.05f * float(rate_));
-    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * jet_->next(flight_);
+    sum_[i] += canopy_.low(far_[i], 1000 + 14000 * outside_) + JET_LEVEL * engine_volume_ * jet_->next(flight_);
   }
 
   const float slow = 1 - std::exp(-1.f / (.12f * float(rate_)));
@@ -191,13 +191,14 @@ void Effects::mix(const uint8_t* ram, uint16_t program, std::vector<int16_t>& au
     if (l.gain == 0) l.rate = l.to_rate;
     const std::vector<float>& sound = sounds_[size_t(l.effect)];
     const double length = double(sound.size());
+    const float level = LEVEL[l.effect] * (l.effect == EJECT_ALARM ? 1 : engine_volume_ / .6f);
     l.at = std::fmod(l.at, length);
     for (float& out : sum_) {
       l.gain += slow * (l.to_gain - l.gain);
       l.rate += slow * (l.to_rate - l.rate);
       const size_t at = std::min(size_t(l.at), sound.size() - 1), next = at + 1 < sound.size() ? at + 1 : 0;
       const float between = float(l.at - double(at));
-      out += LEVEL[l.effect] * l.gain * (sound[at] + between * (sound[next] - sound[at]));
+      out += level * l.gain * (sound[at] + between * (sound[next] - sound[at]));
       if ((l.at += l.rate) >= length) l.at = std::fmod(l.at, length);
     }
   }

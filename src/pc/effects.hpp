@@ -48,6 +48,8 @@ public:
 
   void set_on(bool on);
   bool on() const { return on_; }
+  // Of the engine, afterburner and wind, next to all others. 1 nearly drowns them.
+  void set_engine_volume(float volume) { engine_volume_ = volume; }
   // Something else than the built-in sound, at the sample rate of the machine.
   void replace(int effect, std::vector<float> samples);
   void forget();  // everything that is playing
@@ -75,6 +77,7 @@ private:
 
   int rate_;
   bool on_ = false;
+  float engine_volume_ = .6f;
   std::array<std::vector<float>, COUNT> sounds_;
   std::array<bool, COUNT> replaced_{};
   std::vector<Voice> voices_;

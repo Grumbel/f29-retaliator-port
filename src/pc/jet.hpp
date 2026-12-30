@@ -17,8 +17,9 @@ public:
   explicit Jet(int sample_rate)
       : rate_(float(sample_rate)), weight_(rate_), chest_(rate_), roar_(rate_), tear_(rate_), jitter_(rate_),
         growl_(rate_), scream_(rate_), wall_(rate_), wall2_(rate_), deep_(rate_), mid_(rate_), crackle_(rate_), gust_(rate_), air_(rate_), rush_(rate_), body_(rate_),
-        bay_(rate_), strut_(rate_), slot_(rate_), shake_(rate_), torn_(rate_), buffet_(rate_),
-        even_(rate_, .02f), even2_(rate_, .02f), even3_(rate_, .02f), even4_(rate_, .05f), even5_(rate_, .02f), even6_(rate_, .1f),
+        bay_(rate_), strut_(rate_), slot_(rate_), shake_(rate_), torn_(rate_), blast_(rate_), rip_(rate_),
+        buffet_(rate_),
+        even_(rate_, .02f), even2_(rate_, .02f), even3_(rate_, .02f), even4_(rate_, .05f), even5_(rate_, .02f), even6_(rate_, .1f), even7_(rate_, .02f),
         whine_(rate_), over_(rate_) {}
 
   // Goes to a state at once.
@@ -48,8 +49,8 @@ public:
     v = 6 * std::tanh(v / 6);
     if (now_.burner > 1e-4f) v += now_.burner * burner(light);
     // The cockpit lets through the deep part, and more the faster the air is outside.
-    const float hz = view(700 + 2600 * now_.air * std::min(now_.speed, 1.2f), 15000);
-    v = wall2_.low(wall_.low(v, hz), hz);
+    const float hz = view(700 + 2600 * now_.air * std::min(now_.speed, 1.2f), 5500);
+    v = view(1, 1.5f) * wall2_.low(wall_.low(v, hz), hz);
     return v;
   }
 
@@ -83,7 +84,16 @@ private:
     const float turbine = 1300 + 2900 * pitch;
     roar += .8f * (.3f + .7f * power) * scream_.band(x, turbine, 5) + .06f * (whine_(turbine) + .5f * over_(turbine * 1.5f));
 
-    return (.4f + .6f * power + .4f * surge) * ((1 + .5f * surge) * view(1.15f, 1.05f) * bass + .5f * roar);
+    const float loud = .4f + .6f * power + .4f * surge;
+    return loud * ((1 + .5f * surge) * 1.15f * bass + .5f * roar + (view_ > 1e-3f ? view_ * blast(pitch) : 0));
+  }
+
+  // What the cockpit keeps out: the exhaust itself, torn apart. Its crackle rides on
+  // the peaks of the pressure. More treble alone would only be a hiss.
+  float blast(float pitch) {
+    const float push = even7_(blast_.low(noise_(), 130 + 170 * pitch, .8f));
+    const float rip = std::tanh(6 * rip_.low(noise_(), 700 + 900 * pitch, .7f));
+    return 1.7f * std::tanh(2.5f * push) + (.5f + 1.1f * now_.power) * rip * std::max(0.f, push);
   }
 
   float burner(float light) {
@@ -108,7 +118,7 @@ private:
     // Brakes and gear shake the plane, about 20 times a second.
     const float shake = std::tanh(even6_(shake_.band(noise_(), 20, 2)));
     const float shaken = 1 + (.55f * now_.brakes + .3f * now_.gear) * shake;
-    return shaken * (loud * (view(2.6f, 2.3f) * bass + view(.85f, .8f) * turbulence * std::tanh(1.5f * air)) + drag(x));
+    return shaken * (loud * (2.6f * bass + view(.85f, .6f) * turbulence * std::tanh(1.5f * air)) + drag(x));
   }
 
   // What hangs out into the air. It is used at low speed, where it must be heard too.
@@ -135,8 +145,8 @@ private:
   std::array<float, PAST> past_{};
   size_t at_ = PAST;
   Noise noise_{31};
-  Filter weight_, chest_, roar_, tear_, jitter_, growl_, scream_, wall_, wall2_, deep_, mid_, crackle_, gust_, air_, rush_, body_, bay_, strut_, slot_, shake_, torn_, buffet_;
-  Leveler even_, even2_, even3_, even4_, even5_, even6_;
+  Filter weight_, chest_, roar_, tear_, jitter_, growl_, scream_, wall_, wall2_, deep_, mid_, crackle_, gust_, air_, rush_, body_, bay_, strut_, slot_, shake_, torn_, blast_, rip_, buffet_;
+  Leveler even_, even2_, even3_, even4_, even5_, even6_, even7_;
   Tone whine_, over_;
 };
 

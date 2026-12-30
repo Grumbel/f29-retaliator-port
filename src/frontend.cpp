@@ -607,7 +607,10 @@ void Frontend::show_until_next(double length) {
 void Frontend::apply_settings() {
   m_.set_cpu_speed(settings_.cpu_speed);
   native_->configure({settings_.native != 0 || vr_on_, settings_.smooth != 0, settings_.distance});
-  if (auto* pc = dynamic_cast<pc::Machine*>(&m_)) pc->set_new_effects(settings_.effects != 0);
+  if (auto* pc = dynamic_cast<pc::Machine*>(&m_)) {
+    pc->set_new_effects(settings_.effects != 0);
+    pc->effects().set_engine_volume(float(settings_.engine_volume) / 100);
+  }
 }
 
 // Files of the user replace the new sound effects of the DOS version.
@@ -683,8 +686,6 @@ MenuPage Frontend::main_page() {
   page.items.push_back({.text = "Load...", .select = [this] { open_slots(false); }});
   page.items.push_back({.text = "Controls", .select = [this] { open_controls(); }});
   page.items.push_back(choice("Processor", settings_.cpu_speed, {{1, m_.platform() == Platform::Pc ? "386" : "Amiga 500"}, {2, "2x, faster game"}, {4, "4x, faster game"}}));
-  if (m_.platform() == Platform::Pc)
-    page.items.push_back(choice("Sound effects", settings_.effects, {{0, "original"}, {1, "new"}}));
   // For a choice that others below it depend on: they come and go.
   auto add_parent = [this, &page](MenuItem item) {
     item.change = [this, change = item.change, at = int(page.items.size())](int step) {
@@ -697,6 +698,11 @@ MenuPage Frontend::main_page() {
     };
     page.items.push_back(std::move(item));
   };
+  if (m_.platform() == Platform::Pc) {
+    add_parent(choice("Sound effects", settings_.effects, {{0, "original"}, {1, "new"}}));
+    if (settings_.effects)
+      page.items.push_back(choice("  Engine and wind", settings_.engine_volume, {{0, "off"}, {20, "20%"}, {40, "40%"}, {60, "60%"}, {80, "80%"}, {100, "100%"}}));
+  }
   if (!vr_on_) add_parent(choice("3D scenes", settings_.native, {{0, "original"}, {1, "high resolution"}}));
   if (settings_.native || vr_on_) {
     page.items.push_back(choice("  Motion", settings_.smooth, {{0, "original steps"}, {1, "smooth"}}));
