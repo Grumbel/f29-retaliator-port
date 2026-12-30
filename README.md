@@ -12,7 +12,8 @@ cockpit, and in VR.
 Downloads and the browser version: <https://f29rx.github.io/>
 
 No Kickstart ROM, BIOS or DOS is needed, but the game is. It is not part of this
-repository and must not be committed.
+repository and must not be committed. It is sold on Steam:
+<https://store.steampowered.com/app/1302270/F29_Retaliator/>
 
 ## Run
 
