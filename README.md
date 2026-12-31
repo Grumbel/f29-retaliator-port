@@ -147,6 +147,26 @@ for the engines are played faster with more throttle and speed.
 "Processor" in the port's menu makes the picture smoother, but the whole game
 faster too: it moves everything by one step per picture.
 
+## Head to Head (DOS)
+
+Two copies of the DOS version can play Head to Head over TCP as a null-modem
+connection (Linux, Windows and R36S; not in the browser build):
+
+    # Player 1 (host)
+    f29rx --dos --com-listen 5000 Retal
+
+    # Player 2 (client)
+    f29rx --dos --com-connect <host>:5000 Retal
+
+In both games, press `8` (Head to Head), then `F2`, `F3` (COM 3) and `F4`
+(9600 baud). The choice is saved in `RETAL.LOG`. No modem setup (`F4`-`F6`) is
+needed; once connected, either player presses `F1` to start (if it times out
+after about 0.35 s, press `F1` again).
+
+`--com N` chooses COM 1 to 4. It defaults to COM 3 so the game's boot-time
+serial mouse probe on COM 1 and COM 2 does not attach to the link. Use `--com 1`
+or `--com 2` only if you want that port explicitly.
+
 ## Website
 
 The page at <https://f29rx.github.io/> is in `website/`, and `nix/site.nix` puts it
