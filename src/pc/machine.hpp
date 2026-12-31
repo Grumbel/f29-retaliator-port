@@ -10,12 +10,14 @@
 #include "pc/effects.hpp"
 #include "pc/opl.hpp"
 #include "pc/pit.hpp"
+#include "pc/uart.hpp"
 #include "pc/vga.hpp"
 #include "x86/cpu.hpp"
 
 #include <array>
 #include <deque>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -41,6 +43,7 @@ class Machine final : public Computer, public x86::Bus {
 public:
   struct Config {
     int cpu_speed = 1;
+    int com_port = 0;  // 0 = disabled, 1..4 = COM1..COM4
     bool verbose = false;
   };
   static constexpr int LINES = 449;                      // per frame, 400 of them visible
@@ -81,6 +84,7 @@ public:
   void set_new_effects(bool on);
   // Of the AdLib card and the speaker, 0 to 1. The new effects have their own.
   void set_volumes(float music, float speaker) { music_volume_ = music; speaker_volume_ = speaker; }
+  void set_serial_link(std::unique_ptr<SerialLink> link) { uart_.set_link(std::move(link)); }
   Effects& effects() { return effects_; }
   const Vga& vga() const { return vga_; }
   // Where the picture in framebuffer() is in the video memory.
@@ -119,6 +123,7 @@ private:
 
   // Interrupts
   void raise(int irq);
+  void sync_uart_irq();
   void update_irq();
   void acknowledge();
   void pic_out(Pic& pic, bool data, uint8_t v);
@@ -154,6 +159,7 @@ private:
   Vga vga_;
   Pit pit_;
   Opl opl_;
+  Uart uart_;
   Effects effects_;
   float music_volume_ = 1, speaker_volume_ = 1;
   std::array<Pic, 2> pic_;

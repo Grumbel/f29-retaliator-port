@@ -106,9 +106,13 @@ add_library(pc STATIC
   src/pc/pit.cpp
   src/pc/services.cpp
   src/pc/synth.cpp
+  src/pc/uart.cpp
   src/pc/vga.cpp)
 target_include_directories(pc PUBLIC src)
 target_link_libraries(pc PUBLIC nuked_opl3)
+if(WIN32)
+  target_link_libraries(pc PUBLIC ws2_32)
+endif()
 target_compile_options(pc PRIVATE -Wall -Wextra)
 
 # Finding the game
@@ -200,6 +204,11 @@ if(BUILD_TESTING)
   target_link_libraries(pit_test PRIVATE pc)
   target_compile_options(pit_test PRIVATE -Wall -Wextra)
   add_test(NAME pit COMMAND pit_test)
+
+  add_executable(uart_test tests/uart_test.cpp)
+  target_link_libraries(uart_test PRIVATE pc)
+  target_compile_options(uart_test PRIVATE -Wall -Wextra)
+  add_test(NAME uart COMMAND uart_test)
 
   # effects_test DIRECTORY writes the new sound effects
   add_executable(effects_test tests/effects_test.cpp)

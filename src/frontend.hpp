@@ -33,6 +33,7 @@ struct Options {
   DiskStore::Which which = DiskStore::Which::Any;
   std::vector<std::string> disks;
   std::string script, wav;
+  std::string com_listen, com_connect;
   bool show_paths = false, game_given = true;
   int scale = 3, cpu_speed = 0;
   bool fullscreen = false, original = false, headless = false, fast = false, save = true;

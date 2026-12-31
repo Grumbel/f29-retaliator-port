@@ -50,6 +50,9 @@ void usage(FILE* out) {
           "  --vr                 head-mounted display via OpenXR (or F29_VR_SIM)\n"
           "  --vr-cockpit MODE    VR cockpit: 3d (default) or hybrid\n"
           "  --vr-mono            VR without stereo eye separation\n"
+          "  --com N              DOS Head to Head COM port (1-4; default 3 with TCP)\n"
+          "  --com-listen [H:]P   listen for a TCP null-modem peer on port P\n"
+          "  --com-connect H:P    connect to a TCP null-modem peer at H:P\n"
           "  --config-dir DIR     where settings are kept (default: $XDG_CONFIG_HOME/f29rx)\n"
           "  --state-dir DIR      where the pilots' log and savestates are kept\n"
           "                       (default: $XDG_STATE_HOME/f29rx)\n"
@@ -109,6 +112,13 @@ bool parse_args(int argc, char** argv, Options& opt) {
       else { fprintf(stderr, "f29rx: --vr-cockpit expects 3d or hybrid, got %s\n", v.c_str()); return false; }
     }
     else if (a == "--vr-mono") opt.vr_mono = true;
+    else if (a == "--com") {
+      const int port = number();
+      if (port < 1 || port > 4) { fprintf(stderr, "f29rx: --com expects 1-4, got %d\n", port); return false; }
+      opt.pc.com_port = port;
+    }
+    else if (a == "--com-listen") opt.com_listen = value();
+    else if (a == "--com-connect") opt.com_connect = value();
     else if (a == "--config-dir" || a == "--state-dir" || a == "--user-data-dir") {
       const std::string dir = value();
       user_dirs_option(a.c_str(), dir.c_str());
@@ -200,13 +210,25 @@ int main(int argc, char** argv) {
 #endif
   if (!opened) return fail(opt, error);
   startup_report::print_game(opt, game, store);
+  if (!opt.com_listen.empty() && !opt.com_connect.empty())
+    return fail(opt, "use only one of --com-listen and --com-connect");
+  if ((!opt.com_listen.empty() || !opt.com_connect.empty()) && !opt.pc.com_port)
+    opt.pc.com_port = 3;  // COM3 avoids the game's boot-time serial mouse probe on COM1/COM2
   std::unique_ptr<Computer> machine;
   if (game.platform == Platform::Pc) {
     auto computer = std::make_unique<pc::Machine>(opt.pc);
     if (!computer->boot(std::move(game.files), game.program))
       return fail(opt, game.name + " is not a DOS program.\n\n" + DiskStore::HINT);
+    std::string net_error;
+    std::unique_ptr<pc::SerialLink> link;
+    if (!opt.com_listen.empty()) link = pc::TcpSerialLink::listen(opt.com_listen, net_error);
+    else if (!opt.com_connect.empty()) link = pc::TcpSerialLink::connect(opt.com_connect, net_error);
+    if (!net_error.empty()) return fail(opt, "COM port network error: " + net_error);
+    if (link) computer->set_serial_link(std::move(link));
     machine = std::move(computer);
   } else {
+    if (!opt.com_listen.empty() || !opt.com_connect.empty())
+      return fail(opt, "--com-listen/--com-connect are only supported for the DOS version");
     auto computer = std::make_unique<amiga::Machine>(opt.machine);
     if (!computer->boot({std::move(game.disk)}))
       return fail(opt, std::string("This is not a bootable Amiga disk.\n\n") + DiskStore::HINT);

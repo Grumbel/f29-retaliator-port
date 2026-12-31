@@ -16,11 +16,12 @@ constexpr int VISIBLE = 400, RETRACE = 412, RETRACE_END = 414;
 constexpr double LINES_PER_SECOND = Machine::LINES * Machine::FRAMES_PER_SECOND;
 constexpr int64_t LINE_RATE = int64_t(LINES_PER_SECOND);
 constexpr int REPEAT_DELAY = 18, REPEAT_EVERY = 3;  // frames: the fastest setting of an AT keyboard, nearly
-constexpr uint32_t VERSION = 1;  // of savestates; increase when serialize() changes
+constexpr uint32_t VERSION = 2;  // of savestates; increase when serialize() changes
 }  // namespace
 
 Machine::Machine(const Config& config) : config_(config), pit_(AUDIO_RATE), opl_(AUDIO_RATE), effects_(AUDIO_RATE) {
   config_.cpu_speed = std::clamp(config.cpu_speed, 1, MAX_CPU_SPEED);
+  uart_.configure(config.com_port);
   cpu.bus = this;
   cpu.memory = ram_.data();
 }
@@ -82,6 +83,10 @@ void Machine::run_line() {
   const int64_t end = line_start_ + instructions_per_line();
   keyboard_line();
   mouse_line();
+  if (uart_.enabled()) {
+    uart_.advance(1e6 / LINES_PER_SECOND);
+    sync_uart_irq();
+  }
   while (cpu.cycles < end && !halted_) {
     if (cpu.irq && cpu.interrupts_on()) acknowledge();
     // Up to the next interrupt of the timer.
@@ -143,6 +148,14 @@ void Machine::raise(int irq) {
   update_irq();
 }
 
+void Machine::sync_uart_irq() {
+  if (!uart_.enabled()) return;
+  const uint8_t bit = uint8_t(1 << uart_.irq());
+  if (uart_.irq_asserted()) pic_[0].irr |= bit;
+  else pic_[0].irr &= uint8_t(~bit);
+  update_irq();
+}
+
 void Machine::update_irq() {
   // The second controller is input 2 of the first.
   if (pic_[1].pending() >= 0) pic_[0].irr |= 4;
@@ -183,6 +196,11 @@ void Machine::wait_for_bus(uint16_t port) {
 
 uint8_t Machine::in8(uint16_t port) {
   wait_for_bus(port);
+  if (uart_.handles(port)) {
+    const uint8_t v = uart_.in(port);
+    sync_uart_irq();
+    return v;
+  }
   if (port >= 0x3C0 && port <= 0x3D5) return vga_.in(port);
   switch (port) {
     case 0x20: case 0xA0: { const Pic& p = pic_[port == 0xA0]; return p.read_isr ? p.isr : p.irr; }
@@ -220,6 +238,11 @@ uint8_t Machine::in8(uint16_t port) {
 
 void Machine::out8(uint16_t port, uint8_t v) {
   wait_for_bus(port);
+  if (uart_.handles(port)) {
+    uart_.out(port, v);
+    sync_uart_irq();
+    return;
+  }
   if (port >= 0x3C0 && port <= 0x3D5) { vga_.out(port, v); return; }
   switch (port) {
     case 0x20: case 0x21: pic_out(pic_[0], port & 1, v); return;
@@ -318,6 +341,7 @@ void Machine::serialize(State& s) {
   vga_.serialize(s);
   pit_.serialize(s);
   opl_.serialize(s);
+  uart_.serialize(s);
   for (Pic& p : pic_) s(p.irr, p.isr, p.imr, p.read_isr);
   s(line_start_, timer_at_, timer_rest_, joystick_at_);
   s(keys_, key_data_, key_full_, key_argument_, key_delay_, repeat_key_, repeat_in_);
